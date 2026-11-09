@@ -28,6 +28,9 @@ One MT5 expert advisor that watches **every** EA on a trading account, plus a sm
 | `supabase/config.toml` | Supabase CLI config (turns off JWT checks for the two functions, because they check their own tokens) |
 | `dashboard/` | Static dashboard: one HTML file, no build step, no dependencies |
 | `scripts/new-tokens.sh` | Creates or rotates the two access tokens |
+| `scripts/serve-dashboard.sh` | Opens the dashboard on http://localhost:8080 |
+| `tools/` | Local mocks for developing the dashboard and functions without a backend |
+| `AGENT_CONTEXT.md` | Full engineering hand-over (give this to another AI agent or developer) |
 
 ## Running locally (no GitHub / Vercel needed)
 - **Code**: this folder is already a git repo. To put it on GitHub later:

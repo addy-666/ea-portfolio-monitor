@@ -8,3 +8,4 @@ supabase/.branches/
 node_modules/
 .DS_Store
 *.ex5
+tools/mock_postgrest.log

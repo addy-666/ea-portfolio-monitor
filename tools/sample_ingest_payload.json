@@ -1,0 +1,8 @@
+{"v":1,"ts":1794225600,"snap5":true,"utc":1794218400,
+"account":{"login":12345678,"server":"VantageInternational-Live 3","company":"Vantage","currency":"USD","name":"Deep","srv_offset":7200,"leverage":500,"tz_offset_min":330},
+"acct":{"balance":51880.00,"equity":51240.12,"margin":820.00,"free_margin":50420.12,"margin_level":6248.8,"float":-639.88,"day_pnl":410.20,"day_pnl_pct":0.820,"day_start_equity":50830.00,"day_max_dd":1050.00,"day_max_dd_pct":2.060,"real_day":120.00,"real_prev_day":-80.00,"real_week":1120.00,"real_month":2960.00,"dd_now":620.00,"dd_now_pct":1.200,"dd_max":2200.00,"dd_max_pct":4.300,"net_deposits":50000.00,"fees_all":-12.50,"connected":true,"algo_enabled":true,"day_key":1794182400,"week_key":1794182400,"month_key":1793577600},
+"strategies":[{"magic":9999,"name":"ESCOBAR","ea":"ESCOBAR","link":"symbol","cands":"","status":"RUNNING","symbols":"BTCUSD","attached":true,"pos":2,"lots_buy":0.30,"lots_sell":0.00,"float":185.20,"real_all":5400.00},{"magic":0,"name":"Manual trades","status":"MANUAL","pos":0,"float":0.00,"real_all":25.00}],
+"exposure":[],"attached":[],"positions":[],
+"trades":[{"pos_id":555,"magic":9999,"name":"ESCOBAR","symbol":"BTCUSD","dir":1,"lots":0.10,"open_time":1794200000,"close_time":1794210000,"open_px":64210.50,"close_px":64400.00,"net":18.95,"mae":-40.00,"mfe":25.00},
+           {"pos_id":556,"magic":0,"name":"Manual trades","symbol":"EURUSD","dir":-1,"lots":0.10,"open_time":1794200000,"close_time":1794211000,"open_px":1.08,"close_px":1.07,"net":5.0,"mae":null,"mfe":null}],
+"alerts":[{"ts":1794225500,"level":"crit","text":"ORPHAN POSITIONS: test"}]}
