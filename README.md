@@ -29,6 +29,17 @@ One MT5 expert advisor that watches **every** EA on a trading account, plus a sm
 | `dashboard/` | Static dashboard: one HTML file, no build step, no dependencies |
 | `scripts/new-tokens.sh` | Creates or rotates the two access tokens |
 
+## Running locally (no GitHub / Vercel needed)
+- **Code**: this folder is already a git repo. To put it on GitHub later:
+  `git remote add origin https://github.com/<you>/ea-portfolio-monitor.git && git push -u origin main`
+- **Dashboard**: run `./scripts/serve-dashboard.sh` (macOS has python3 built in) and it opens on
+  http://localhost:8080. Double-clicking `dashboard/index.html` also works in Chrome.
+- **EA without any backend**: leave *Ingest token* empty. Telegram reports, alerts and the chart panel
+  work on their own; only the web dashboard needs Supabase.
+- **Fully offline backend** (optional, not recommended for a 24/7 monitor): `supabase start` runs
+  Postgres + the functions in Docker on your Mac, but an EA on a VPS cannot reach your Mac without a
+  tunnel (ngrok / cloudflared), and the Mac must stay awake.
+
 ## Setup on a new machine or account
 
 ### 1. Supabase (free tier is plenty)
