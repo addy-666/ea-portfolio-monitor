@@ -1,0 +1,10 @@
+# secrets / local state - never commit tokens
+tokens.json
+*.env
+.env*
+supabase/.temp/
+supabase/.branches/
+.vercel/
+node_modules/
+.DS_Store
+*.ex5

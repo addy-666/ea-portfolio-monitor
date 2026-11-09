@@ -1,0 +1,10 @@
+# Minimal Supabase CLI config. `supabase link --project-ref <ref>` points it at your project.
+project_id = "ea-portfolio-monitor"
+
+# Both functions do their own token check (x-ingest-token / x-dash-token), so the
+# Supabase JWT check is disabled for them.
+[functions.ingest]
+verify_jwt = false
+
+[functions.dash]
+verify_jwt = false
