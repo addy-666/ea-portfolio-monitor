@@ -1,0 +1,100 @@
+"use strict";
+// Admin modal handlers
+$("adminBtn").onclick = openAdmin;
+$("adminCloseBtn").onclick = closeAdmin;
+$("adminRefreshBtn").onclick = refreshAdmin;
+$("adminModal").onclick = e => { if (e.target === $("adminModal")) closeAdmin(); };
+
+$("createTokBtn").onclick = async () => {
+  showAdminErr("");
+  const btn = $("createTokBtn");
+  const login = Number($("tokLogin").value.trim());
+  const label = $("tokLabel").value.trim();
+  if (!Number.isSafeInteger(login) || login <= 0) { showAdminErr("Enter a valid positive MT5 login number."); return; }
+  btn.disabled = true;
+  try {
+    const res = await adminApi("POST", { action: "create_ingest_token", login, label });
+    const ingestUrl = S.api.replace(/\/$/, "") + "/ingest";
+    showSecretBox(
+      `<strong>New Ingest Token for MT5 #${login}</strong> (shown once — only its SHA-256 hash is stored):` +
+      `<code id="newTokVal">${esc(res.token)}</code>` +
+      `<div>MT5 Ingest URL: <span class="mono">${esc(ingestUrl)}</span></div>` +
+      `<div style="margin-top:6px"><button class="btn sm pri" id="copyNewTokBtn">Copy token</button></div>`
+    );
+    $("copyNewTokBtn").onclick = () => copyText(res.token, $("copyNewTokBtn"));
+    $("tokLabel").value = "";
+    await refreshAdmin();
+  } catch (e) { showAdminErr(e.message); }
+  finally { btn.disabled = false; }
+};
+
+$("createShrBtn").onclick = async () => {
+  showAdminErr("");
+  const btn = $("createShrBtn");
+  const picked = Array.from(document.querySelectorAll(".shr-acct-cb:checked")).map(x => Number(x.value));
+  const man = $("shrManualLogin").value.trim();
+  if (man) {
+    const m = Number(man);
+    if (!Number.isSafeInteger(m) || m <= 0) { showAdminErr("Manual MT5 login must be a positive integer."); return; }
+    if (!picked.includes(m)) picked.push(m);
+  }
+  if (!picked.length) { showAdminErr("Select at least 1 account for the share link."); return; }
+  const label = $("shrLabel").value.trim();
+  const show_balances = $("shrShowBal").checked;
+  const show_name = $("shrShowName").checked;
+  const exp = $("shrExp").value.trim();
+  btn.disabled = true;
+  try {
+    const res = await adminApi("POST", { action: "create_share_link", label, allowed_logins: picked, show_balances, show_name, expires_days: exp ? Number(exp) : null });
+    const basePage = window.location.origin === "null" ? window.location.href.split("#")[0].split("?")[0] : (window.location.origin + window.location.pathname);
+    const shareUrl = `${basePage}#share=${res.token}`;
+    showSecretBox(
+      `<strong>New Share Link created</strong> (balances ${show_balances ? "shown" : "hidden"}, holder name ${show_name ? "shown" : "hidden"} — enforced server-side) — copy now:` +
+      `<code id="newShrVal">${esc(shareUrl)}</code>` +
+      `<div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap">` +
+      `<button class="btn sm pri" id="copyNewShrBtn">Copy share URL</button>` +
+      `<a class="btn sm" href="${esc(shareUrl)}" target="_blank" rel="noopener">Open in new tab</a>` +
+      `</div>`
+    );
+    $("copyNewShrBtn").onclick = () => copyText(shareUrl, $("copyNewShrBtn"));
+    $("shrLabel").value = ""; $("shrManualLogin").value = ""; $("shrExp").value = "";
+    await refreshAdmin();
+  } catch (e) { showAdminErr(e.message); }
+  finally { btn.disabled = false; }
+};
+
+$("adminModal").addEventListener("click", async e => {
+  const btn = e.target.closest("button[data-tok-toggle],button[data-tok-del],button[data-shr-set],button[data-shr-en],button[data-shr-del],button[data-acct-save],button[data-acct-del]");
+  if (!btn || btn.disabled) return;
+  showAdminErr("");
+  btn.disabled = true;   // no double submits while the request is in flight
+  try {
+    if (btn.dataset.shrSet === "show_balances" || btn.dataset.shrSet === "show_name") {
+      await adminApi("POST", { action: "update_share_link", id: btn.dataset.id, [btn.dataset.shrSet]: btn.dataset.v === "1" });
+    } else if (btn.dataset.tokToggle) {
+      await adminApi("POST", { action: "toggle_ingest_token", id: btn.dataset.tokToggle, enabled: btn.dataset.en === "1" });
+    } else if (btn.dataset.tokDel) {
+      if (!confirm("Delete this ingest token? The MT5 EA using it will immediately stop pushing.")) return;
+      await adminApi("POST", { action: "delete_ingest_token", id: btn.dataset.tokDel });
+    } else if (btn.dataset.shrEn) {
+      await adminApi("POST", { action: "update_share_link", id: btn.dataset.shrEn, enabled: btn.dataset.v === "1" });
+    } else if (btn.dataset.shrDel) {
+      if (!confirm("Delete this share link permanently?")) return;
+      await adminApi("POST", { action: "delete_share_link", id: btn.dataset.shrDel });
+    } else if (btn.dataset.acctSave) {
+      const login = Number(btn.dataset.acctSave);
+      const inp = document.querySelector(`input[data-acct-lbl="${login}"]`);
+      await adminApi("POST", { action: "update_account_label", login, label: inp ? inp.value : "" });
+      load(true);
+    } else if (btn.dataset.acctDel) {
+      const login = Number(btn.dataset.acctDel);
+      const typed = prompt(`Type ${login} to permanently delete account #${login} and all its trades, curves, and ingest tokens:`);
+      if (typed === null || typed.trim() !== String(login)) return;
+      await adminApi("POST", { action: "delete_account", login, confirm_login: login });
+      if (S.login === String(login)) { S.login = ""; store.del(LS.login); }
+      load(true);
+    }
+    await refreshAdmin();
+  } catch (err) { showAdminErr(err.message); }
+  finally { btn.disabled = false; }   // (the table is usually re-rendered anyway; this covers errors and cancels)
+});

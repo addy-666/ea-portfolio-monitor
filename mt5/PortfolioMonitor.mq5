@@ -14,10 +14,10 @@
 //|  Attach to ONE chart only (any symbol / timeframe).              |
 //|  Tools > Options > Expert Advisors > Allow WebRequest for:       |
 //|     https://api.telegram.org                                     |
-//|     https://wqihbfdkezdnyauwyprk.supabase.co                     |
+//|     https://nliyfpizsvrypakkiart.supabase.co                     |
 //+------------------------------------------------------------------+
 #property copyright   "EA Portfolio Monitor"
-#property version     "1.00"
+#property version     "1.12"
 #property description "Attach to ONE chart. Auto-discovers every EA on this account,"
 #property description "tracks performance, sends Telegram reports/alerts and feeds the web dashboard."
 
@@ -36,7 +36,7 @@ input bool   InpMsgOnClose     = false;  // Message on every closed position (no
 input int    InpMaxPosLines    = 5;      // List positions one by one if a strategy has <= N
 
 input group "=== Web dashboard ==="
-input string InpDashUrl        = "https://wqihbfdkezdnyauwyprk.supabase.co/functions/v1/ingest"; // Ingest URL
+input string InpDashUrl        = "https://nliyfpizsvrypakkiart.supabase.co/functions/v1/ingest"; // Ingest URL
 input string InpDashToken      = "";     // Ingest token
 input int    InpPushSec        = 60;     // Push interval, seconds
 
@@ -244,11 +244,24 @@ string HoldStr(long sec)
    if(h > 0) return IntegerToString(h) + "h " + IntegerToString(m) + "m";
    return IntegerToString(m) + "m";
 }
+int SymbolDigits(const string sym)
+{
+   if(sym == "") return 5;
+   long dgL = 5;
+   if(!SymbolInfoInteger(sym, SYMBOL_DIGITS, dgL) || dgL < 0 || dgL > 8) return 5;
+   return (int)dgL;
+}
+string UrlOrigin(const string url)
+{
+   string u = url; StringTrimLeft(u); StringTrimRight(u);
+   int p = StringFind(u, "://");
+   if(p < 0) return u;
+   int s = StringFind(u, "/", p + 3);
+   return (s >= 0) ? StringSubstr(u, 0, s) : u;
+}
 string PriceStr(string sym, double px)
 {
-   int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-   if(dg <= 0 || dg > 8) dg = 5;
-   return DoubleToString(px, dg);
+   return DoubleToString(px, SymbolDigits(sym));
 }
 string TfStr(ENUM_TIMEFRAMES tf) { string s = EnumToString(tf); StringReplace(s, "PERIOD_", ""); return s; }
 string HtmlEsc(string s) { StringReplace(s, "&", "&amp;"); StringReplace(s, "<", "&lt;"); StringReplace(s, ">", "&gt;"); return s; }
@@ -294,6 +307,17 @@ string JS(string k, string v)            { return "\"" + k + "\":\"" + JEsc(v) +
 string JD(string k, double v, int d = 2) { return "\"" + k + "\":" + (MathIsValidNumber(v) ? DoubleToString(v, d) : "null"); }
 string JI(string k, long v)              { return "\"" + k + "\":" + IntegerToString(v); }
 string JB(string k, bool v)              { return "\"" + k + "\":" + (v ? "true" : "false"); }
+// Reads a non-negative integer field from a flat JSON response; returns def if missing or not a number
+long JGetLong(const string js, const string k, long def)
+{
+   int p = StringFind(js, "\"" + k + "\":");
+   if(p < 0) return def;
+   p += StringLen(k) + 3;
+   int n = StringLen(js), e = p;
+   while(e < n) { ushort c = StringGetCharacter(js, e); if(c < '0' || c > '9') break; e++; }
+   if(e == p) return def;
+   return StringToInteger(StringSubstr(js, p, e - p));
+}
 
 //==================================================================== STRATEGY REGISTRY
 void Notify(string level, string key, string text, int cooldownMin);
@@ -542,6 +566,8 @@ datetime g_hLastTime = 0, g_lastFull = 0, g_lastSharpe = 0;
 double   g_hBal = 0, g_hPeakAdj = 0;
 bool     g_hAny = false;
 bool     g_pDone[];
+bool     g_histOk = false, g_histFailLogged = false;   // history loaded at least once / failure already logged
+bool     g_acctReady = false;                          // account loaded + history known -> account stats valid
 
 void GrowDeals(int need)
 {
@@ -719,16 +745,26 @@ void MergePeaks()
    if(g_hAny && g_hPeakAdj > g_peakAdj) g_peakAdj = g_hPeakAdj;
 }
 
-void FullRebuild()
+// Returns false (and leaves the previous state untouched) if the history cannot be read.
+// Resetting first and failing afterwards would zero every sum while the persisted peaks stay -
+// the next Sample() would then record a huge false drawdown and save it to SQLite for good.
+bool FullRebuild()
 {
    datetime now = ServerNow();
+   if(!HistorySelect(0, now + 2 * 86400))
+   {
+      if(!g_histFailLogged) PrintFormat("PortfolioMonitor: HistorySelect failed (error %d) - keeping previous statistics, retrying", GetLastError());
+      g_histFailLogged = true;
+      return false;
+   }
+   if(g_histFailLogged) Print("PortfolioMonitor: deal history readable again");
+   g_histFailLogged = false;
    g_bdS = DayStart(now); g_bwS = WeekStart(now); g_bmS = MonthStart(now); g_bpdS = g_bdS - 86400;
    for(int s = 0; s < g_nS; s++) g_S[s].ResetHist();
    g_pIdx.Clear(); g_np = 0; g_nd = 0; g_nc = 0;
    g_cashAll = 0; g_cashToday = 0; g_feesAll = 0;
    g_acctRealDay = 0; g_acctRealPrevDay = 0; g_acctRealWeek = 0; g_acctRealMonth = 0;
    g_hBal = 0; g_hPeakAdj = 0; g_hAny = false; g_hLastTicket = 0; g_hLastTime = 0;
-   if(!HistorySelect(0, now + 2 * 86400)) { Print("PortfolioMonitor: HistorySelect failed"); return; }
    int total = HistoryDealsTotal();
    GrowDeals(total); GrowPos(total / 2 + 16);
    for(int i = 0; i < total; i++)
@@ -740,6 +776,8 @@ void FullRebuild()
    ComputeSharpe();
    g_lastRecalc = now; g_lastFull = TimeLocal();
    g_dirty = false;
+   g_histOk = true;
+   return true;
 }
 
 void IncrementalUpdate()
@@ -771,7 +809,7 @@ void UpdateStatus(int s)
    else                         st = "STOPPED";
    g_S[s].status = st;
    if(st != "ORPHAN") g_S[s].orphanAlerted = false;
-   if(g_initDone && prev != "" && prev != st && st == "ORPHAN" && !g_S[s].orphanAlerted)
+   if(g_initDone && prev != st && st == "ORPHAN" && !g_S[s].orphanAlerted)
    {
       Notify("crit", "", "ORPHAN POSITIONS: " + SName(s) + " (#" + IntegerToString(g_S[s].magic) + ") has " +
              IntegerToString(g_S[s].pos) + " open position(s), float " + Money(g_S[s].flt) +
@@ -789,7 +827,7 @@ void LinkStrategies()
 
       string cand[]; int nc = 0;
       for(int a = 0; a < g_aN; a++)
-         if(StringFind(g_S[s].symbols, ";" + g_aSym[a] + ";") >= 0 && !InList(cand, nc, g_aName[a]))
+         if(g_aName[a] != "" && StringFind(g_S[s].symbols, ";" + g_aSym[a] + ";") >= 0 && !InList(cand, nc, g_aName[a]))
          { ArrayResize(cand, nc + 1); cand[nc++] = g_aName[a]; }
 
       string ov;
@@ -862,7 +900,10 @@ void ScanCharts()
       if(id != me)
       {
          string ea = ChartGetString(id, CHART_EXPERT_NAME);
-         if(ea != "")
+         if(ea == NULL) ea = "";
+         StringTrimLeft(ea);
+         StringTrimRight(ea);
+         if(StringLen(ea) > 0)
          {
             ArrayResize(ids, n + 1); ArrayResize(nm, n + 1); ArrayResize(sy, n + 1); ArrayResize(tf, n + 1);
             ids[n] = id; nm[n] = ea; sy[n] = ChartSymbol(id); tf[n] = TfStr(ChartPeriod(id)); n++;
@@ -952,7 +993,12 @@ void ProcessTg()
 {
    if(ArraySize(g_tgQ) == 0 || TimeLocal() < g_tgNext) return;
    int r = TgSend(g_tgQ[0], true);
-   if(r == 2) r = TgSend(StripTags(g_tgQ[0]), false) == 1 ? 1 : 3;
+   if(r == 2)
+   {
+      // HTML rejected -> plain text. A network failure here is retried later instead of dropping the message.
+      int r2 = TgSend(StripTags(g_tgQ[0]), false);
+      r = (r2 == 1) ? 1 : (r2 == 0 ? 0 : 3);
+   }
    if(r == 1 || r == 3) { ArrayRemove(g_tgQ, 0, 1); ArrayRemove(g_tgTries, 0, 1); g_tgNext = TimeLocal() + 1; return; }
    g_tgTries[0]++;
    if(g_tgTries[0] >= 30) { ArrayRemove(g_tgQ, 0, 1); ArrayRemove(g_tgTries, 0, 1); }
@@ -1000,6 +1046,8 @@ void CheckAlerts()
    if(!algo && !g_algoAlert) { Notify("crit", "", "Algo Trading is switched OFF in the terminal - no EA can open or manage trades", 0); g_algoAlert = true; }
    else if(algo && g_algoAlert) { Notify("info", "", "Algo Trading is back ON", 0); g_algoAlert = false; }
 
+   if(!g_acctReady) return;   // money-based alerts need a loaded account and history
+
    if(InpMarginLvlPct > 0 && g_margin > 0 && g_ml > 0 && g_ml < InpMarginLvlPct)
       Notify("crit", "margin", "MARGIN LEVEL " + DoubleToString(g_ml, 0) + "% (alert below " + DoubleToString(InpMarginLvlPct, 0) +
              "%) - equity " + Money(g_eq, false) + ", margin " + Money(g_margin, false), 30);
@@ -1027,7 +1075,8 @@ string BuildPeriod(string title, datetime from, datetime to, int kind);
 
 void ResetDay()
 {
-   g_dayStartEq = AccountInfoDouble(ACCOUNT_EQUITY);
+   // 0 while the account is not loaded -> Sample() fills it in from balance once it is
+   g_dayStartEq = MathMax(0.0, AccountInfoDouble(ACCOUNT_EQUITY));
    g_dayPeakAdj = g_dayStartEq; g_dayMaxDD = 0; g_dayMaxDDPct = 0; g_dllAlerted = false;
    for(int s = 0; s < g_nS; s++) { g_S[s].bestDay = 0; g_S[s].worstDay = 0; g_S[s].maxPosDay = 0; g_S[s].maxLotsDay = 0; }
 }
@@ -1036,7 +1085,7 @@ void CheckRollover(datetime now)
    datetime dS = DayStart(now), wS = WeekStart(now), mS = MonthStart(now);
    bool dayCh = (dS != g_dayKey), wkCh = (wS != g_weekKey), moCh = (mS != g_monthKey);
    if(!dayCh && !wkCh && !moCh) return;
-   FullRebuild();
+   if(!FullRebuild()) return;          // keys unchanged -> the rollover is retried next second
    if(dayCh)
    {
       if(g_initDone && InpDailyReport) QueueTg(BuildPeriod("DAILY CLOSE", g_dayKey, dS, 0));
@@ -1061,6 +1110,7 @@ void Sample()
 {
    datetime now = ServerNow();
    CheckRollover(now);
+   int nBefore = g_nS;
    CollectPositions();
    bool changed = (g_posSig != g_prevSig);
    if(changed && g_prevSig != -1) { g_ddHoldUntil = now + 3; g_dirty = true; }
@@ -1095,6 +1145,14 @@ void Sample()
       UpdateExc(g_oPid[k], g_oMagic[k], g_oPl[k]);
    }
    g_flt = fltAll;
+   if(g_initDone)
+   {
+      bool needScan = (g_nS > nBefore);
+      for(int s = 0; s < g_nS && !needScan; s++)
+         if(g_S[s].magic != 0 && g_S[s].pos > 0 && !g_S[s].attached && g_S[s].status != "ORPHAN")
+            needScan = true;
+      if(needScan) { ScanCharts(); g_lastScan = TimeLocal(); }
+   }
 
    bool holdDD = (now < g_ddHoldUntil);
    for(int s = 0; s < g_nS; s++)
@@ -1110,7 +1168,7 @@ void Sample()
          if(lots > g_S[s].maxLotsDay) g_S[s].maxLotsDay = lots;
          if(lots > g_S[s].maxLotsAll) g_S[s].maxLotsAll = lots;
       }
-      if(!holdDD)
+      if(!holdDD && g_histOk)
       {
          double eqS = g_S[s].rAll + g_S[s].flt;
          if(eqS > g_S[s].peak) { g_S[s].peak = eqS; g_S[s].peakTime = now; }
@@ -1119,6 +1177,19 @@ void Sample()
       }
       UpdateStatus(s);
    }
+
+   // Account figures are only trusted once the terminal has loaded the account (balance/equity > 0)
+   // and the deal history (deposits) is known; otherwise peaks and drawdowns would be corrupted for good.
+   g_acctReady = g_histOk && (g_bal > 0 || g_eq > 0);
+   if(!g_acctReady) { if(g_initDone) CheckAlerts(); return; }
+   if(g_dayStartEq <= 0)
+   {
+      // first run today, or the day rolled over before the account was loaded
+      g_dayStartEq = g_bal - g_acctRealDay - g_cashToday;
+      g_dayPeakAdj = MathMax(g_dayStartEq, g_eq - g_cashToday);
+   }
+   // (no seeding of g_peakAdj here: MergePeaks() takes it from history, and an account that was never
+   //  in profit legitimately has a deposit-adjusted peak of 0 - seeding it lower would hide its drawdown)
 
    // account level (deposits / withdrawals removed)
    if(!holdDD)
@@ -1410,7 +1481,7 @@ string BuildPayload(datetime srv, bool snap5, int &nT, datetime &maxClose)
    {
       int xi; double mae = 0, mfe = 0;
       if(g_xIdx.TryGetValue(g_oPid[k], xi)) { mae = g_xMae[xi]; mfe = g_xMfe[xi]; }
-      int dg = (int)SymbolInfoInteger(g_oSym[k], SYMBOL_DIGITS);
+      int dg = SymbolDigits(g_oSym[k]);
       j += (k > 0 ? "," : "") + "{" + JI("ticket", (long)g_oTk[k]) + "," + JI("magic", g_oMagic[k]) + "," + JS("symbol", g_oSym[k]) + "," +
            JS("type", g_oType[k] == POSITION_TYPE_BUY ? "BUY" : "SELL") + "," + JD("lots", g_oVol[k]) + "," + JD("open_px", g_oPx[k], dg) + "," +
            JD("sl", g_oSl[k], dg) + "," + JD("tp", g_oTp[k], dg) + "," + JI("open_time", (long)g_oTime[k]) + "," + JD("pl", g_oPl[k]) + "," +
@@ -1427,7 +1498,7 @@ string BuildPayload(datetime srv, bool snap5, int &nT, datetime &maxClose)
       int p = g_closed[k], s = g_pS[p];
       int xi; double mae = 0, mfe = 0; bool hasX = g_xIdx.TryGetValue(g_pId[p], xi);
       if(hasX) { mae = g_xMae[xi]; mfe = g_xMfe[xi]; }
-      int dg = (int)SymbolInfoInteger(g_pSym[p], SYMBOL_DIGITS); if(dg <= 0 || dg > 8) dg = 5;
+      int dg = SymbolDigits(g_pSym[p]);
       j += (nT > 0 ? "," : "") + "{" + JI("pos_id", g_pId[p]) + "," + JI("magic", g_S[s].magic) + "," + JS("name", SName(s)) + "," +
            JS("symbol", g_pSym[p]) + "," + JI("dir", g_pDir[p]) + "," + JD("lots", g_pIn[p]) + "," +
            JI("open_time", (long)g_pOpen[p]) + "," + JI("close_time", (long)g_pClose[p]) + "," +
@@ -1444,7 +1515,11 @@ string BuildPayload(datetime srv, bool snap5, int &nT, datetime &maxClose)
 
 void Push()
 {
-   if(InpDashUrl == "" || InpDashToken == "") return;
+   string dashUrl = InpDashUrl, dashTok = InpDashToken;
+   StringTrimLeft(dashUrl); StringTrimRight(dashUrl);
+   StringTrimLeft(dashTok); StringTrimRight(dashTok);
+   if(dashUrl == "" || dashTok == "") return;
+   if(!g_acctReady) return;   // never push zeroed statistics while history / account are not loaded
    datetime nowL = TimeLocal();
    if(nowL - g_lastPush < g_pushEvery) return;
    g_lastPush = nowL;
@@ -1460,7 +1535,7 @@ void Push()
    int len = StringToCharArray(body, data, 0, WHOLE_ARRAY, CP_UTF8);
    if(len > 0) ArrayResize(data, len - 1);
    ResetLastError();
-   int code = WebRequest("POST", InpDashUrl, "Content-Type: application/json\r\nx-ingest-token: " + InpDashToken + "\r\n", 10000, data, res, rh);
+   int code = WebRequest("POST", dashUrl, "Content-Type: application/json\r\nx-ingest-token: " + dashTok + "\r\n", 10000, data, res, rh);
    if(code == 200)
    {
       if(snap5) g_lastSnap5 = slot5;
@@ -1471,6 +1546,17 @@ void Push()
       }
       if(nAlerts > 0) ArrayRemove(g_dashAlerts, 0, nAlerts);
       g_pushEvery = (nT >= TRADE_BATCH) ? 3 : InpPushSec;
+      // The backend reports the newest trade it holds. If that is well behind our cursor, its history
+      // was wiped (account deleted in Admin) or this is a new backend: re-send from there.
+      // The 6 h margin absorbs broker DST offset changes.
+      long thru = JGetLong(CharArrayToString(res, 0, WHOLE_ARRAY, CP_UTF8), "trades_through", -1);
+      if(thru >= 0 && thru + 6 * 3600 < (long)g_tradeCursor)
+      {
+         PrintFormat("PortfolioMonitor: dashboard holds trades only up to %s - re-sending trade history from there",
+                     thru > 0 ? TimeToString((datetime)thru, TIME_DATE | TIME_MINUTES) : "the beginning");
+         g_tradeCursor = (datetime)thru;
+         g_pushEvery = 3;
+      }
       if(g_pushFail >= 3) Print("PortfolioMonitor: dashboard push recovered");
       g_pushFail = 0; g_push4014 = false;
       return;
@@ -1480,7 +1566,7 @@ void Push()
    if(code == -1)
    {
       int e = GetLastError();
-      if(e == 4014) { if(!g_push4014) Print("PortfolioMonitor: add https://wqihbfdkezdnyauwyprk.supabase.co to Tools > Options > Expert Advisors > Allow WebRequest"); g_push4014 = true; }
+      if(e == 4014) { if(!g_push4014) PrintFormat("PortfolioMonitor: add %s to Tools > Options > Expert Advisors > Allow WebRequest", UrlOrigin(dashUrl)); g_push4014 = true; }
       else if(g_pushFail <= 3 || g_pushFail % 20 == 0) PrintFormat("PortfolioMonitor: dashboard push WebRequest error %d", e);
    }
    else if(g_pushFail <= 3 || g_pushFail % 20 == 0)
@@ -1575,10 +1661,11 @@ void DrawPanel()
    row++;
    Cell(row, 0, 0, "DD now " + DoubleToString(g_ddNowPct, 2) + "%   max " + DoubleToString(g_maxDDPct, 2) + "%", g_ddNowPct > 0.01 ? clrOrange : clrSilver);
    Cell(row, 1, 40, "Day worst DD " + DoubleToString(g_dayMaxDDPct, 2) + "%", clrSilver);
-   Cell(row, 2, 70, "EAs on charts: " + IntegerToString(g_aN), clrSilver);
+   Cell(row, 2, 70, "EAs on charts: " + IntegerToString(g_aN) + " (+Monitor)", clrSilver);
    DropCell(row, 3);
    row++;
-   for(int c = 0; c < nc; c++) Cell(row, c, xs[c], heads[c], clrDarkGray);
+   for(int c = 0; c < nc; c++)
+      Cell(row, c, xs[c], c >= 4 ? PadL(heads[c], widths[c]) : Pad(heads[c], widths[c]), clrDarkGray);
    row++;
 
    datetime now = ServerNow();
@@ -1594,7 +1681,7 @@ void DrawPanel()
       string tag = st == "RUNNING" ? "ON" : (st == "ORPHAN" ? "!!" : (st == "RUNNING?" ? "?" : (st == "MANUAL" ? "M" : "--")));
       Cell(row, 0, xs[0], tag, sc);
       Cell(row, 1, xs[1], Pad(SName(s), widths[1]), clrWhite);
-      Cell(row, 2, xs[2], g_S[s].magic != 0 ? IntegerToString(g_S[s].magic) : "-", clrSilver);
+      Cell(row, 2, xs[2], Pad(g_S[s].magic != 0 ? IntegerToString(g_S[s].magic) : "-", widths[2]), clrSilver);
       Cell(row, 3, xs[3], Pad(SymList(s), widths[3]), clrSilver);
       Cell(row, 4, xs[4], PadL(IntegerToString(g_S[s].pos), widths[4]), clrSilver);
       Cell(row, 5, xs[5], PadL(Lots(g_S[s].lotsB + g_S[s].lotsS), widths[5]), clrSilver);
@@ -1643,9 +1730,25 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 
 
 //==================================================================== EVENT HANDLERS
+bool g_waitLogin = false;
+
 int OnInit()
 {
    if(MQLInfoInteger(MQL_TESTER)) { Print("PortfolioMonitor is a live tool - it does nothing in the Strategy Tester."); return INIT_SUCCEEDED; }
+   // When the terminal starts with this EA already on a chart, OnInit can run before the account is
+   // logged in (login 0): that would open PortfolioMonitor_0.sqlite and push for login 0. Wait instead.
+   if(AccountInfoInteger(ACCOUNT_LOGIN) == 0)
+   {
+      Print("PortfolioMonitor: waiting for the terminal to log in to the trading account...");
+      g_waitLogin = true;
+      EventSetTimer(1);
+      return INIT_SUCCEEDED;
+   }
+   return StartMonitor();
+}
+
+int StartMonitor()
+{
    InitEmoji();
    g_login = AccountInfoInteger(ACCOUNT_LOGIN);
    string cur = AccountInfoString(ACCOUNT_CURRENCY);
@@ -1671,14 +1774,7 @@ int OnInit()
 
    CollectPositions();
    FullRebuild();
-   g_bal = AccountInfoDouble(ACCOUNT_BALANCE); g_eq = AccountInfoDouble(ACCOUNT_EQUITY);
-   if(g_dayStartEq <= 0)
-   {
-      // first run today: assume today's P&L = closed today + current floating
-      g_dayStartEq = g_bal - g_acctRealDay - g_cashToday;
-      g_dayPeakAdj = MathMax(g_dayStartEq, g_eq - g_cashToday);
-   }
-   if(g_peakAdj <= 0) g_peakAdj = g_eq - g_cashAll;
+   // day-start equity / equity peak fallbacks are applied in Sample() once the account is loaded
    ScanCharts();
    Sample();
    ScanCharts();
@@ -1716,6 +1812,14 @@ void OnDeinit(const int reason)
 
 void OnTimer()
 {
+   if(g_waitLogin)
+   {
+      if(AccountInfoInteger(ACCOUNT_LOGIN) == 0) return;
+      g_waitLogin = false;
+      EventKillTimer();
+      StartMonitor();
+      return;
+   }
    if(!g_initDone) return;
    datetime nowL = TimeLocal();
    if(nowL - g_lastFull >= 6 * 3600)        FullRebuild();     // periodic consistency pass
