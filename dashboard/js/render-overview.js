@@ -9,6 +9,31 @@ const STATUS = {
 };
 const RANK = { RUNNING: 0, "RUNNING?": 1, ORPHAN: 2, MANUAL: 3, STOPPED: 4 };
 
+/** Account win/loss streaks: prefers server all-history summary (d.streaks) and falls back to loaded trades. */
+function streaksKpi(d) {
+  let st = d.streaks && typeof d.streaks.max_win === "number" ? d.streaks : null;
+  if (!st) {
+    const tr = [...(d.trades || [])].sort((a, b) => Date.parse(a.close_time || "") - Date.parse(b.close_time || "") || (a.pos_id || 0) - (b.pos_id || 0));
+    let mw = 0, ml = 0, run = 0, last = 0;
+    for (const t of tr) {
+      const s = t.net != null ? (t.net > 0 ? 1 : t.net < 0 ? -1 : 0) : (t.result === "win" ? 1 : t.result === "loss" ? -1 : 0);
+      if (!s) continue;
+      run = s === last ? run + 1 : 1;
+      last = s;
+      if (s > 0 && run > mw) mw = run;
+      if (s < 0 && run > ml) ml = run;
+    }
+    st = { max_win: mw, max_loss: ml, cur_streak: last * run, total_trades: tr.length };
+  }
+  const hasAny = st.total_trades > 0 || st.max_win > 0 || st.max_loss > 0;
+  const val = hasAny ? `<span class="pos">${st.max_win}W</span> <span class="muted">/</span> <span class="neg">${st.max_loss}L</span>` : "-";
+  const cur = st.cur_streak || 0;
+  const nowTxt = cur > 0 ? `Now ${cur} win${cur === 1 ? "" : "s"}` : cur < 0 ? `Now ${Math.abs(cur)} loss${Math.abs(cur) === 1 ? "" : "es"}` : "No active streak";
+  const sub = st.total_trades > 0 ? `${nowTxt} · ${fmtN(st.total_trades, 0)} trades` : "No closed trades yet";
+  const tip = hasAny ? `Max win streak: ${st.max_win} · Max loss streak: ${st.max_loss} · ${nowTxt}` : "";
+  return { val, sub, tip };
+}
+
 function render() {
   const d = S.data;
   if (!d) return;
@@ -81,9 +106,12 @@ function render() {
     : "";
   $("banners").innerHTML = (b.length ? `<div class="banner">${b.map(x => `<div>${x}</div>`).join("")}</div>` : "") + unkTxt;
 
+  const st = streaksKpi(d);
   const eq = (d.equity || []).map(p => ({ t: new Date(p.ts).getTime(), ...p }));
-  const k = (l, v, s, c = "") => `<div class="kpi"><div class="l">${l}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`;
+  const k = (l, v, s, c = "", tip = "") => `<div class="kpi"${tip ? ` title="${esc(tip)}"` : ""}><div class="l">${l}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`;
   if (!hide) {
+    const ddMaxTxt = money(-(A.dd_max ?? 0));
+    const dayMaxTxt = money(-(A.day_max_dd ?? 0));
     $("kpis").innerHTML = [
       k("Equity", money(A.equity, false), "Balance " + money(A.balance, false)),
       k("Floating P&amp;L", money(A.float), pct(A.balance ? A.float / A.balance * 100 : 0) + " of balance", cls(A.float)),
@@ -91,8 +119,9 @@ function render() {
       k("This week (closed)", money(A.real_week), "Yesterday " + money(A.real_prev_day), cls(A.real_week)),
       k("This month (closed)", money(A.real_month), "Fees/charges " + money(A.fees_all), cls(A.real_month)),
       k("Drawdown now", pct(-(A.dd_now_pct ?? 0), false), money(-(A.dd_now ?? 0)) + " from equity peak", (A.dd_now_pct ?? 0) > 0.01 ? "neg" : ""),
-      k("Max drawdown", pct(-(A.dd_max_pct ?? 0), false), "Today's worst " + pct(-(A.day_max_dd_pct ?? 0), false)),
-      k("Margin level", A.margin > 0 ? fmtN(A.margin_level, 0) + "%" : "-", "Margin " + money(A.margin, false) + " · free " + money(A.free_margin, false)),
+      k("Max drawdown", pct(-(A.dd_max_pct ?? 0), false), `${ddMaxTxt} max · today ${dayMaxTxt} (${pct(-(A.day_max_dd_pct ?? 0), false)})`, "",
+        `Worst % drop (${pct(-(A.dd_max_pct ?? 0), false)}) and worst currency drop (${ddMaxTxt}) across account history`),
+      k("Win / loss streaks", st.val, st.sub, "", st.tip),
     ].join("");
   } else {
     const eqRet = eq.length && eq[eq.length - 1].eq_ret_pct != null ? eq[eq.length - 1].eq_ret_pct : null;
@@ -104,7 +133,7 @@ function render() {
       k("This month (closed)", pct(A.real_month_pct), "Balances hidden", cls(A.real_month_pct)),
       k("Drawdown now", pct(-(A.dd_now_pct ?? 0), false), "From equity peak", (A.dd_now_pct ?? 0) > 0.01 ? "neg" : ""),
       k("Max drawdown", pct(-(A.dd_max_pct ?? 0), false), "Today's worst " + pct(-(A.day_max_dd_pct ?? 0), false)),
-      k("Margin level", A.margin_level > 0 ? fmtN(A.margin_level, 0) + "%" : "-", "Leverage 1:" + (acc.leverage || "-")),
+      k("Win / loss streaks", st.val, st.sub, "", st.tip),
     ].join("");
   }
 

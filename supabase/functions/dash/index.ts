@@ -373,6 +373,43 @@ function accountSummary(row: any, hideBalances: boolean) {
   return s;
 }
 
+/** Computes max win/loss streaks and current active streak from closed trades (ignoring net = 0). */
+function streaksFromTrades(rows: any[]): { max_win: number; max_loss: number; cur_streak: number; total_trades: number } {
+  const ordered = [...rows].sort((a, b) => {
+    const dt = Date.parse(String(a?.close_time ?? "")) - Date.parse(String(b?.close_time ?? ""));
+    return dt !== 0 ? dt : Number(a?.pos_id ?? 0) - Number(b?.pos_id ?? 0);
+  });
+  let maxWin = 0;
+  let maxLoss = 0;
+  let run = 0;
+  let lastSign = 0;
+  for (const r of ordered) {
+    const n = num(r?.net);
+    const s = n !== null ? (n > 0 ? 1 : n < 0 ? -1 : 0) : (r?.result === "win" ? 1 : r?.result === "loss" ? -1 : 0);
+    if (s === 0) continue;
+    run = s === lastSign ? run + 1 : 1;
+    lastSign = s;
+    if (s > 0 && run > maxWin) maxWin = run;
+    if (s < 0 && run > maxLoss) maxLoss = run;
+  }
+  return { max_win: maxWin, max_loss: maxLoss, cur_streak: lastSign * run, total_trades: rows.length };
+}
+
+function normalizeStreaks(streaksRes: any, rawTrades: any[]) {
+  const row = !streaksRes?.error
+    ? (Array.isArray(streaksRes?.data) ? streaksRes.data[0] : streaksRes?.data)
+    : null;
+  if (row && typeof row === "object") {
+    return {
+      max_win: Number(row.max_win ?? 0),
+      max_loss: Number(row.max_loss ?? 0),
+      cur_streak: Number(row.cur_streak ?? 0),
+      total_trades: Number(row.total_trades ?? 0),
+    };
+  }
+  return streaksFromTrades(rawTrades);
+}
+
 const RANGES: Record<string, { days: number; bucket: number }> = {
   "1d": { days: 1, bucket: 120 },
   "7d": { days: 7, bucket: 900 },
@@ -471,6 +508,7 @@ async function handle(req: Request): Promise<Response> {
       period_stats: [],
       trades: [],
       alerts: [],
+      streaks: null,
       errors: [],
     });
   }
@@ -494,6 +532,7 @@ async function handle(req: Request): Promise<Response> {
         period_stats: [],
         trades: [],
         alerts: [],
+        streaks: null,
         errors: [],
       });
     }
@@ -505,7 +544,7 @@ async function handle(req: Request): Promise<Response> {
   const since = new Date(Date.now() - range.days * 86400_000).toISOString();
   const dailySince = new Date(Date.now() - Math.max(range.days, 120) * 86400_000).toISOString().slice(0, 10);
 
-  const [live, eq, sc, daily, stats, trades, alerts, namesRes] = await Promise.all([
+  const [live, eq, sc, daily, stats, trades, alerts, namesRes, streaksRes] = await Promise.all([
     sb.from("live_state").select("payload, updated_at").eq("login", login).maybeSingle(),
     sb.rpc("get_equity", { p_login: login, p_since: since, p_bucket: range.bucket }),
     sb.rpc("get_strategy_curve", { p_login: login, p_since: since, p_bucket: Math.max(range.bucket, 300) }),
@@ -515,11 +554,14 @@ async function handle(req: Request): Promise<Response> {
       .order("close_time", { ascending: false }).limit(1000),
     sb.from("alerts").select("ts, level, text").eq("login", login).order("ts", { ascending: false }).limit(150),
     sb.from("strategy_names").select("magic, name").eq("login", login),
+    sb.rpc("get_streaks", { p_login: login }),
   ]);
-  // Optional (missing before migration 0008): never fail the dashboard over names
+  // Optional (missing before migration 0008 / 0009): never fail the dashboard over names or streaks
   if (namesRes.error) console.error("dash names query:", namesRes.error.message);
+  if (streaksRes.error) console.error("dash streaks query:", streaksRes.error.message);
   const nameRows: any[] = !namesRes.error && Array.isArray(namesRes.data) ? namesRes.data : [];
   const names = new Map<number, string>(nameRows.map((r: any) => [Number(r.magic), String(r.name)]));
+  const streaks = normalizeStreaks(streaksRes, Array.isArray(trades.data) ? trades.data : []);
 
   const failed = [live, eq, sc, daily, stats, trades, alerts].filter((r: any) => r.error);
   failed.forEach((r: any) => console.error("dash query:", r.error.message));
@@ -564,6 +606,7 @@ async function handle(req: Request): Promise<Response> {
     accounts,
     pending_accounts,
     ...out,
+    streaks,
     errors,
   });
 }

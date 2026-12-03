@@ -90,13 +90,10 @@ select { border:1px solid var(--border); background:var(--surface); border-radiu
 /* 8 tiles: one row of 8 on wide screens, 2 x 4 on laptops/tablets, 4 x 2 on phones - never a lone orphan tile */
 .kpis { display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:10px; margin-bottom:14px; }
 @media (min-width: 1360px) { .kpis { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
-.kpi { min-width:0; }
-.kpi .s { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.kpi .v { font-variant-numeric:tabular-nums; }
-.kpi { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px 14px; }
+.kpi { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px 14px; min-width:0; }
 .kpi .l { color:var(--ink-2); font-size:12.5px; }
-.kpi .v { font-size:22px; font-weight:650; margin-top:2px; letter-spacing:-0.01em; }
-.kpi .s { color:var(--muted); font-size:12px; margin-top:2px; }
+.kpi .v { font-size:22px; font-weight:650; margin-top:2px; letter-spacing:-0.01em; font-variant-numeric:tabular-nums; }
+.kpi .s { color:var(--muted); font-size:12px; margin-top:2px; line-height:1.35; }
 .grid2 { display:grid; grid-template-columns: 2fr 1fr; gap:14px; margin-bottom:14px; }
 .grid2e { display:grid; grid-template-columns: 1fr 1fr; gap:14px; margin-bottom:14px; }
 @media (max-width: 980px) { .grid2, .grid2e { grid-template-columns: 1fr; } }

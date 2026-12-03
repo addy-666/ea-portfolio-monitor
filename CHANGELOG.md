@@ -22,19 +22,30 @@ Every change to this project is recorded here, newest first. Read this together 
 | Part | Repo | Live |
 |---|---|---|
 | EA `mt5/PortfolioMonitor.mq5` | v1.13 (compiles, 0 errors / 0 warnings) | **Compiled by owner on live terminal** (checked 2026-12-03T20:53 UTC: account `35911237` online with 6 EAs on `XAUUSD.sc` and no empty names; 13 of 20 strategies unidentified, 0 saved `strategy_names` rows). Local `D0E8209F...\MQL5\Experts\` still holds the 2026-12-01 copy if that PC terminal is also used. |
-| Migrations | 0001-0008 | **0001-0008 applied** (see deployment log; 0002 superseded by 0004) |
+| Migrations | 0001-0009 | **0001-0009 applied** (see deployment log; 0002 superseded by 0004) |
 | `ingest` edge function | v1.5 code (returns `names`) | deploy **v4** (v1.5 code, 2026-12-01 19:14 UTC) |
-| `dash` edge function | v1.5 code (names overlay, account summaries, pending accounts) | deploy **v3** (v1.5 code, 2026-12-01 19:15 UTC) |
+| `dash` edge function | v1.6 code (names, summaries, `get_streaks` RPC) | deploy **v4** (v1.6 code, 2026-12-03 21:23 UTC) |
 | `admin` edge function | v1.5 code (`set_strategy_name`) | deploy **v4** (v1.5 code, 2026-12-01 19:16 UTC) |
-| Dashboard `dashboard/` | v1.5 (account switcher, strategy naming) | Vercel production `dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3` = **v1.5** (2026-12-01 19:40 UTC) at `ea-portfolio-monitor.vercel.app`. Rollback candidate: `dpl_792p51DRoN3Y2v5zd24HCGUNeVh1` (v1.4). |
+| Dashboard `dashboard/` | v1.6 (max DD figure + %, win/loss streaks KPI) | Vercel production `dpl_6Ht6ELWXGbnA9rcj4UASw1AfTMhb` = **v1.6** (2026-12-03 21:26 UTC) at `ea-portfolio-monitor.vercel.app`. Rollback candidate: `dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3` (v1.5). |
 | Offline watchdog | `pm-watchdog` cron job in 0007 | **running** every 2 min (`last_run` 2026-12-03T20:52 UTC); account `35911237` recorded online (`watch: true`). **Telegram not set up yet** (`telegram_configured: false`): the owner must save the bot token + chat id in Admin > Offline watchdog and send a test message. Until then outages only appear in the dashboard alerts. |
-| Git | branch `main` (v1.0-v1.5 merged from `release/v1.3`) | v1.1-v1.5 merged fast-forward into `main` (no git remote) |
+| Git | branch `main` (v1.0-v1.6) | v1.0-v1.6 on `main` (no git remote) |
 
 ---
 
 ## [Unreleased]
 
 *(nothing pending deploy)*
+
+---
+
+## [v1.6] - 2026-12-03 UTC - max drawdown figure & overview win/loss streaks KPI
+
+### Changed
+- **Migration `20261204000009_streaks.sql`** (**applied 2026-12-03 21:20 UTC**, MCP version `20261203212052`): SQL function `get_streaks(bigint)` (`service_role` only, `public`/`anon`/`authenticated` revoked) scans full stored closed-trade history (`public.trades`, skipping `net = 0`) for account `max_win`, `max_loss`, `cur_streak`, and `total_trades`.
+- **`dash` v4** (**deployed 2026-12-03 21:23 UTC**): calls `get_streaks(login)` in parallel (optional fallback to `streaksFromTrades()` if the RPC is absent) and returns `streaks` alongside existing fields (pure counts, preserved under `redact=1` / hidden-balance share links).
+- **Dashboard** (`dashboard/js/render-overview.js`, `dashboard/styles.css`):
+  - **Max drawdown** KPI now shows the currency peak drop and today's worst drop alongside their percentages (omitting currency figures in hidden-balance mode); `.kpi .s` wraps cleanly instead of ellipsizing numbers on narrow cards.
+  - Replaced the **Margin level** KPI card with **Win / loss streaks** (`max_win W / max_loss L`, subline `Now N win(s)/loss(es) · total trades`) in both normal and privacy/share modes (with client fallback to loaded trades if `d.streaks` is absent).
 
 ---
 
@@ -261,6 +272,11 @@ nothing said so. The dashboard only showed "Stale" to someone already looking at
 | 2026-12-01 19:16 | `admin` v4 (v1.5 code) | Supabase | `verify_jwt = false`, `ACTIVE`; 401 + CORS on invalid key, `OPTIONS` 200 |
 | 2026-12-01 19:40 | Dashboard v1.5 preview | Vercel `dpl_Bs1ym8QriHbZYf6hhD2F8hVHtAxy` | all 18 file SHA1s in `list_deployment_files` match local `dashboard/` |
 | 2026-12-01 19:40 | Dashboard v1.5 production | Vercel `dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3` at ea-portfolio-monitor.vercel.app | all 17 publicly served HTTP assets SHA1-identical to `dashboard/` (200 OK); security headers verified; live browser load rendered `#acctSw` + 9-strategy naming banner against live API with 0 console/network errors. Rollback candidate: `dpl_792p51DRoN3Y2v5zd24HCGUNeVh1` (v1.4) |
+
+| 2026-12-03 21:20 | Migration `streaks` (= file 0009, MCP version `20261203212052`) | Supabase | `get_streaks(35911237)` returned `{max_win: 27, max_loss: 9, cur_streak: 1, total_trades: 423}`; `service_role` execute grant verified |
+| 2026-12-03 21:23 | `dash` v4 (v1.6 code) | Supabase | `verify_jwt = false`, `ACTIVE`; `OPTIONS` 200 + `Access-Control-Allow-Origin: *`, `401` on invalid token |
+| 2026-12-03 21:24 | Dashboard v1.6 preview | Vercel `dpl_98KJAoVbeyVPAhRQarVSBHgCKHEN` | superseded before production (missing trailing LF in 2 edited files) |
+| 2026-12-03 21:26 | Dashboard v1.6 production | Vercel `dpl_6Ht6ELWXGbnA9rcj4UASw1AfTMhb` at ea-portfolio-monitor.vercel.app | all 18 file SHA1s in `list_deployment_files` match local LF SHA1s; HTTP `/`, `/config.js`, `/styles.css`, `/js/render-overview.js` verified `200` SHA1-identical with security headers. Rollback candidate: `dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3` (v1.5) |
 
 ### How to deploy (as done above)
 - **Migrations**: Supabase MCP `apply_migration` or the SQL Editor. Avoid `supabase db push`: the remote
