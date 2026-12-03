@@ -9,29 +9,56 @@ const STATUS = {
 };
 const RANK = { RUNNING: 0, "RUNNING?": 1, ORPHAN: 2, MANUAL: 3, STOPPED: 4 };
 
-/** Account win/loss streaks: prefers server all-history summary (d.streaks) and falls back to loaded trades. */
-function streaksKpi(d) {
-  let st = d.streaks && typeof d.streaks.max_win === "number" ? d.streaks : null;
+/** Account win rate, profit factor, and win/loss streaks: prefers server summary (d.streaks) and falls back to loaded trades. */
+function tradeKpis(d, hide) {
+  let st = d.streaks && typeof d.streaks.max_win === "number" && d.streaks.win_rate != null ? d.streaks : null;
   if (!st) {
     const tr = [...(d.trades || [])].sort((a, b) => Date.parse(a.close_time || "") - Date.parse(b.close_time || "") || (a.pos_id || 0) - (b.pos_id || 0));
-    let mw = 0, ml = 0, run = 0, last = 0;
+    let mw = 0, ml = 0, run = 0, last = 0, w = 0, l = 0, gw = 0, gl = 0, anyNet = false;
     for (const t of tr) {
       const s = t.net != null ? (t.net > 0 ? 1 : t.net < 0 ? -1 : 0) : (t.result === "win" ? 1 : t.result === "loss" ? -1 : 0);
+      if (t.net != null) anyNet = true;
       if (!s) continue;
+      if (s > 0) { w++; if (t.net != null) gw += t.net; }
+      else { l++; if (t.net != null) gl += -t.net; }
       run = s === last ? run + 1 : 1;
       last = s;
       if (s > 0 && run > mw) mw = run;
       if (s < 0 && run > ml) ml = run;
     }
-    st = { max_win: mw, max_loss: ml, cur_streak: last * run, total_trades: tr.length };
+    const tot = tr.length;
+    const pf = anyNet || (w + l === 0) ? (gl > 0 ? gw / gl : gw > 0 ? 999 : 0) : null;
+    const payoff = anyNet && w > 0 && l > 0 && gl > 0 ? (gw / w) / (gl / l) : null;
+    st = {
+      max_win: mw, max_loss: ml, cur_streak: last * run, total_trades: tot,
+      wins: w, losses: l, gross_win: hide || !anyNet ? null : gw, gross_loss: hide || !anyNet ? null : gl,
+      win_rate: tot > 0 ? (w / tot) * 100 : 0, profit_factor: pf, payoff,
+    };
   }
-  const hasAny = st.total_trades > 0 || st.max_win > 0 || st.max_loss > 0;
-  const val = hasAny ? `<span class="pos">${st.max_win}W</span> <span class="muted">/</span> <span class="neg">${st.max_loss}L</span>` : "-";
-  const cur = st.cur_streak || 0;
+  const tot = Number(st.total_trades) || 0, wins = Number(st.wins) || 0, losses = Number(st.losses) || 0;
+  const flat = Math.max(0, tot - wins - losses);
+  const wrVal = tot > 0 && st.win_rate != null ? Number(st.win_rate).toFixed(1) + "%" : "-";
+  const wrSub = tot > 0 ? `${fmtN(wins, 0)}W · ${fmtN(losses, 0)}L${flat ? " · " + fmtN(flat, 0) + " flat" : " · " + fmtN(tot, 0) + " trades"}` : "No closed trades yet";
+  const wrEx = wins + losses > 0 ? (wins / (wins + losses) * 100).toFixed(1) : "0.0";
+  const wrTip = tot > 0 ? `${wins} wins of ${tot} closed trades (${wrEx}% excluding break-even)` : "";
+
+  const pfNum = st.profit_factor != null && isFinite(st.profit_factor) ? Number(st.profit_factor) : null;
+  const pfVal = tot > 0 && pfNum != null ? (pfNum >= 999 ? "∞" : pfNum.toFixed(2)) : "-";
+  const pfCls = tot > 0 && pfNum != null ? (pfNum >= 1 ? "pos" : "neg") : "";
+  const payoffTxt = st.payoff != null && isFinite(st.payoff) ? `Avg W:L ${Number(st.payoff).toFixed(2)}` : "";
+  const pfSub = tot === 0 ? "No closed trades yet"
+    : (!hide && st.gross_win != null && st.gross_loss != null)
+      ? `Win ${money(st.gross_win, false)} · Loss ${money(-st.gross_loss)}`
+      : (payoffTxt || `${fmtN(tot, 0)} trades`);
+  const pfTip = payoffTxt ? `Gross profit / gross loss (${payoffTxt})` : "Gross profit / gross loss";
+
+  const mw = Number(st.max_win) || 0, ml = Number(st.max_loss) || 0, cur = Number(st.cur_streak) || 0;
+  const hasAny = tot > 0 || mw > 0 || ml > 0;
+  const stVal = hasAny ? `<span class="pos">${mw}W</span> <span class="muted">/</span> <span class="neg">${ml}L</span>` : "-";
   const nowTxt = cur > 0 ? `Now ${cur} win${cur === 1 ? "" : "s"}` : cur < 0 ? `Now ${Math.abs(cur)} loss${Math.abs(cur) === 1 ? "" : "es"}` : "No active streak";
-  const sub = st.total_trades > 0 ? `${nowTxt} · ${fmtN(st.total_trades, 0)} trades` : "No closed trades yet";
-  const tip = hasAny ? `Max win streak: ${st.max_win} · Max loss streak: ${st.max_loss} · ${nowTxt}` : "";
-  return { val, sub, tip };
+  const stSub = tot > 0 ? `${nowTxt} · ${fmtN(tot, 0)} trades` : "No closed trades yet";
+  const stTip = hasAny ? `Max win streak: ${mw} · Max loss streak: ${ml} · ${nowTxt}` : "";
+  return { wrVal, wrSub, wrTip, pfVal, pfCls, pfSub, pfTip, stVal, stSub, stTip };
 }
 
 function render() {
@@ -106,7 +133,7 @@ function render() {
     : "";
   $("banners").innerHTML = (b.length ? `<div class="banner">${b.map(x => `<div>${x}</div>`).join("")}</div>` : "") + unkTxt;
 
-  const st = streaksKpi(d);
+  const st = tradeKpis(d, hide);
   const eq = (d.equity || []).map(p => ({ t: new Date(p.ts).getTime(), ...p }));
   const k = (l, v, s, c = "", tip = "") => `<div class="kpi"${tip ? ` title="${esc(tip)}"` : ""}><div class="l">${l}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`;
   if (!hide) {
@@ -121,7 +148,9 @@ function render() {
       k("Drawdown now", pct(-(A.dd_now_pct ?? 0), false), money(-(A.dd_now ?? 0)) + " from equity peak", (A.dd_now_pct ?? 0) > 0.01 ? "neg" : ""),
       k("Max drawdown", pct(-(A.dd_max_pct ?? 0), false), `${ddMaxTxt} max · today ${dayMaxTxt} (${pct(-(A.day_max_dd_pct ?? 0), false)})`, "",
         `Worst % drop (${pct(-(A.dd_max_pct ?? 0), false)}) and worst currency drop (${ddMaxTxt}) across account history`),
-      k("Win / loss streaks", st.val, st.sub, "", st.tip),
+      k("Win rate", st.wrVal, st.wrSub, "", st.wrTip),
+      k("Profit factor", st.pfVal, st.pfSub, st.pfCls, st.pfTip),
+      k("Win / loss streaks", st.stVal, st.stSub, "", st.stTip),
     ].join("");
   } else {
     const eqRet = eq.length && eq[eq.length - 1].eq_ret_pct != null ? eq[eq.length - 1].eq_ret_pct : null;
@@ -133,7 +162,9 @@ function render() {
       k("This month (closed)", pct(A.real_month_pct), "Balances hidden", cls(A.real_month_pct)),
       k("Drawdown now", pct(-(A.dd_now_pct ?? 0), false), "From equity peak", (A.dd_now_pct ?? 0) > 0.01 ? "neg" : ""),
       k("Max drawdown", pct(-(A.dd_max_pct ?? 0), false), "Today's worst " + pct(-(A.day_max_dd_pct ?? 0), false)),
-      k("Win / loss streaks", st.val, st.sub, "", st.tip),
+      k("Win rate", st.wrVal, st.wrSub, "", st.wrTip),
+      k("Profit factor", st.pfVal, st.pfSub, st.pfCls, st.pfTip),
+      k("Win / loss streaks", st.stVal, st.stSub, "", st.stTip),
     ].join("");
   }
 

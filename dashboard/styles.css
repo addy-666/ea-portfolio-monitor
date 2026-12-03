@@ -94,9 +94,9 @@ input:focus-visible, select:focus-visible { outline:none; border-color:var(--s1)
 .banner div + div { margin-top:4px; }
 .banner.warn { border-left-color:var(--warning); background:color-mix(in srgb, var(--warning) 7%, var(--surface)); }
 .banner.info { border-left-color:var(--s1); background:color-mix(in srgb, var(--s1) 7%, var(--surface)); }
-/* 8 tiles: one row of 8 on wide screens, 2 x 4 on laptops/tablets, 4 x 2 on phones - never a lone orphan tile */
-.kpis { display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:10px; margin-bottom:14px; }
-@media (min-width: 1360px) { .kpis { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+/* 10 tiles: 5 x 2 on laptops/desktops, 2 x 5 on tablets/phones - never an orphan tile */
+.kpis { display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:10px; margin-bottom:14px; }
+@media (min-width: 980px) { .kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .kpi { background:var(--surface); border:1px solid var(--border); box-shadow:var(--shadow); border-radius:12px; padding:13px 14px; min-width:0; transition:border-color .15s; }
 .kpi:hover { border-color:color-mix(in srgb, var(--s1) 30%, var(--border)); }
 .kpi .l { color:var(--ink-2); font-size:12px; font-weight:500; }

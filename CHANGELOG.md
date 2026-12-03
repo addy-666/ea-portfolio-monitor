@@ -22,19 +22,29 @@ Every change to this project is recorded here, newest first. Read this together 
 | Part | Repo | Live |
 |---|---|---|
 | EA `mt5/PortfolioMonitor.mq5` | v1.13 (compiles, 0 errors / 0 warnings) | **Compiled by owner on live terminal** (checked 2026-12-03T20:53 UTC: account `35911237` online with 6 EAs on `XAUUSD.sc` and no empty names; 13 of 20 strategies unidentified, 0 saved `strategy_names` rows). Local `D0E8209F...\MQL5\Experts\` still holds the 2026-12-01 copy if that PC terminal is also used. |
-| Migrations | 0001-0009 | **0001-0009 applied** (see deployment log; 0002 superseded by 0004) |
+| Migrations | 0001-0010 | **0001-0010 applied** (see deployment log; 0002 superseded by 0004) |
 | `ingest` edge function | v1.5 code (returns `names`) | deploy **v4** (v1.5 code, 2026-12-01 19:14 UTC) |
-| `dash` edge function | v1.7 code (`adminHashCache` rotation refresh, `get_streaks`) | deploy **v5** (v1.7 code, 2026-12-03 21:33 UTC) |
+| `dash` edge function | v1.8 code (`get_trade_summary`, `hideBalances` gross redaction) | deploy **v6** (v1.8 code, 2026-12-03 21:45 UTC) |
 | `admin` edge function | v1.7 code (`change_admin_key`, cache refresh) | deploy **v5** (v1.7 code, 2026-12-03 21:34 UTC) |
-| Dashboard `dashboard/` | v1.7 (login redesign, URL collapsed, key rotation, tabbed Admin, column presets, UI polish) | Vercel production `dpl_GTARWAwvgzs1r1T1dTw4RpMWHdha` = **v1.7** (2026-12-03 21:37 UTC) at `ea-portfolio-monitor.vercel.app`. Rollback candidate: `dpl_6Ht6ELWXGbnA9rcj4UASw1AfTMhb` (v1.6). |
+| Dashboard `dashboard/` | v1.8 (account Win rate & Profit factor Overview KPIs, `5 x 2` / `2 x 5` grid) | Vercel production `dpl_2QESbfHCsjKjEKgcnDAnZCcTcBRp` = **v1.8** (2026-12-03 21:52 UTC) at `ea-portfolio-monitor.vercel.app`. Rollback candidate: `dpl_GTARWAwvgzs1r1T1dTw4RpMWHdha` (v1.7). |
 | Offline watchdog | `pm-watchdog` cron job in 0007 | **running** every 2 min (`last_run` 2026-12-03T20:52 UTC); account `35911237` recorded online (`watch: true`). **Telegram not set up yet** (`telegram_configured: false`): the owner must save the bot token + chat id in Admin > Offline watchdog and send a test message. Until then outages only appear in the dashboard alerts. |
-| Git | branch `main` (v1.0-v1.7) | v1.0-v1.7 on `main` (no git remote) |
+| Git | branch `main` (v1.0-v1.8) | v1.0-v1.8 on `main` (no git remote) |
 
 ---
 
 ## [Unreleased]
 
 *(nothing pending deploy)*
+
+---
+
+## [v1.8] - 2026-12-03 UTC - account Win rate & Profit factor Overview KPIs
+- Per-strategy **Win %** and **PF** were already shown in the Strategies table (**Risk & Stats** and **All** column presets). This release adds account-level **Win rate** and **Profit factor** KPI tiles directly to Overview across all stored closed-trade history (`public.trades`).
+- **Migration `20261204000010_trade_summary_metrics.sql`** (**applied**, MCP version `20261203214500`): non-destructive `public.get_trade_summary(bigint)` (`service_role` only, `public`/`anon`/`authenticated` revoked) returning `max_win`, `max_loss`, `cur_streak`, `total_trades`, `wins`, `losses`, `gross_win`, and `gross_loss` over all closed trades.
+- **`dash` v6** (**deployed 2026-12-03 21:45 UTC**): calls `get_trade_summary(login)` and computes `win_rate`, `profit_factor`, and `payoff` (plus client/fallback `streaksFromTrades()` / `normalizeStreaks()`). Under `hideBalances` (privacy / balance-redacted share links), `gross_win` and `gross_loss` are scrubbed to `null` server-side while dimensionless ratios (`win_rate`, `profit_factor`, `payoff`) remain visible.
+- **Dashboard (`dashboard/js/render-overview.js`, `dashboard/styles.css`)** (**deployed 2026-12-03 21:52 UTC** as Vercel production `dpl_2QESbfHCsjKjEKgcnDAnZCcTcBRp`):
+  - Added **Win rate** (`winsW · lossesL [· flat]` subline; tooltip shows win rate excluding break-even trades) and **Profit factor** (`Win ... · Loss -...` subline, or `Avg W:L ...` when balances are hidden) alongside **Win / loss streaks** via `tradeKpis(d, hide)` (with client fallback to loaded trades if needed).
+  - Updated `.kpis` grid from `4 x 2` to `5 x 2` on viewports `>= 980px` (`2 x 5` below `980px`) so all 10 Overview KPI tiles align with no orphan row.
 
 ---
 
@@ -295,6 +305,10 @@ nothing said so. The dashboard only showed "Stale" to someone already looking at
 | 2026-12-03 21:34 | `admin` v5 (v1.7 code) | Supabase | `verify_jwt = false`, `ACTIVE`; `OPTIONS` 200 + CORS, `401` on invalid token |
 | 2026-12-03 21:34 | Dashboard v1.7 preview | Vercel `dpl_wZN8U8SkvDJ1xMA7eXnVDNx3RU4v` | all 18 file SHA1s in `list_deployment_files` match local LF SHA1s |
 | 2026-12-03 21:37 | Dashboard v1.7 production | Vercel `dpl_GTARWAwvgzs1r1T1dTw4RpMWHdha` at ea-portfolio-monitor.vercel.app | all 18 `list_deployment_files` SHA1s and all 18 served HTTP assets verified `200` SHA1-identical with security headers; browser verified login UI (desktop & 375 px phone, 0 console errors). Rollback candidate: `dpl_6Ht6ELWXGbnA9rcj4UASw1AfTMhb` (v1.6) |
+| 2026-12-03 21:45 | Migration `trade_summary_metrics` (= file 0010, MCP version `20261203214500`) | Supabase | `get_trade_summary(35911237)` returned `{max_win: 27, max_loss: 9, cur_streak: 1, total_trades: 423, wins: 340, losses: 77, gross_win: 48071.96, gross_loss: 33214.49}`; `service_role` execute grant verified |
+| 2026-12-03 21:45 | `dash` v6 (v1.8 code) | Supabase | `verify_jwt = false`, `ACTIVE`; `OPTIONS` 200 + `Access-Control-Allow-Origin: *`, `401` on invalid key |
+| 2026-12-03 21:45 | Dashboard v1.8 preview | Vercel `dpl_F9JCHaJYAipyiyWxo4cVJJ5bBRsh` | `READY`; all 18 file SHA1s in `list_deployment_files` match local LF SHA1s |
+| 2026-12-03 21:52 | Dashboard v1.8 production | Vercel `dpl_2QESbfHCsjKjEKgcnDAnZCcTcBRp` at ea-portfolio-monitor.vercel.app | `READY`; all 18 `list_deployment_files` SHA1s and all 18 served HTTP assets (`/`, `/index.html`, `/config.js`, `/styles.css`, `js/*.js`) verified `200` SHA1-identical with security headers. Rollback candidate: `dpl_GTARWAwvgzs1r1T1dTw4RpMWHdha` (v1.7) |
 
 ### How to deploy (as done above)
 - **Migrations**: Supabase MCP `apply_migration` or the SQL Editor. Avoid `supabase db push`: the remote

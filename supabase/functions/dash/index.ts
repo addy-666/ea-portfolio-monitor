@@ -383,8 +383,8 @@ function accountSummary(row: any, hideBalances: boolean) {
   return s;
 }
 
-/** Computes max win/loss streaks and current active streak from closed trades (ignoring net = 0). */
-function streaksFromTrades(rows: any[]): { max_win: number; max_loss: number; cur_streak: number; total_trades: number } {
+/** Computes win rate, profit factor, payoff ratio, and streaks from closed trades (ignoring net = 0 for streaks). */
+function streaksFromTrades(rows: any[], hideBalances = false) {
   const ordered = [...rows].sort((a, b) => {
     const dt = Date.parse(String(a?.close_time ?? "")) - Date.parse(String(b?.close_time ?? ""));
     return dt !== 0 ? dt : Number(a?.pos_id ?? 0) - Number(b?.pos_id ?? 0);
@@ -393,31 +393,69 @@ function streaksFromTrades(rows: any[]): { max_win: number; max_loss: number; cu
   let maxLoss = 0;
   let run = 0;
   let lastSign = 0;
+  let wins = 0;
+  let losses = 0;
+  let grossWin = 0;
+  let grossLoss = 0;
   for (const r of ordered) {
     const n = num(r?.net);
     const s = n !== null ? (n > 0 ? 1 : n < 0 ? -1 : 0) : (r?.result === "win" ? 1 : r?.result === "loss" ? -1 : 0);
     if (s === 0) continue;
+    if (s > 0) {
+      wins++;
+      if (n !== null) grossWin += n;
+    } else {
+      losses++;
+      if (n !== null) grossLoss += -n;
+    }
     run = s === lastSign ? run + 1 : 1;
     lastSign = s;
     if (s > 0 && run > maxWin) maxWin = run;
     if (s < 0 && run > maxLoss) maxLoss = run;
   }
-  return { max_win: maxWin, max_loss: maxLoss, cur_streak: lastSign * run, total_trades: rows.length };
+  const total = rows.length;
+  const hasMoney = wins + losses === 0 || grossWin > 0 || grossLoss > 0;
+  return {
+    max_win: maxWin,
+    max_loss: maxLoss,
+    cur_streak: lastSign * run,
+    total_trades: total,
+    wins,
+    losses,
+    gross_win: hideBalances || !hasMoney ? null : grossWin,
+    gross_loss: hideBalances || !hasMoney ? null : grossLoss,
+    win_rate: total > 0 ? (wins / total) * 100 : 0,
+    profit_factor: hasMoney ? (grossLoss > 0 ? grossWin / grossLoss : grossWin > 0 ? 999 : 0) : null,
+    payoff: hasMoney && wins > 0 && losses > 0 && grossLoss > 0 ? (grossWin / wins) / (grossLoss / losses) : null,
+  };
 }
 
-function normalizeStreaks(streaksRes: any, rawTrades: any[]) {
+function normalizeStreaks(streaksRes: any, rawTrades: any[], hideBalances = false) {
   const row = !streaksRes?.error
     ? (Array.isArray(streaksRes?.data) ? streaksRes.data[0] : streaksRes?.data)
     : null;
   if (row && typeof row === "object") {
+    const total = Number(row.total_trades ?? 0);
+    const hasRatios = row.wins !== undefined;
+    const wins = Number(row.wins ?? 0);
+    const losses = Number(row.losses ?? 0);
+    const gw = Number(row.gross_win ?? 0);
+    const gl = Number(row.gross_loss ?? 0);
     return {
       max_win: Number(row.max_win ?? 0),
       max_loss: Number(row.max_loss ?? 0),
       cur_streak: Number(row.cur_streak ?? 0),
-      total_trades: Number(row.total_trades ?? 0),
+      total_trades: total,
+      wins,
+      losses,
+      gross_win: hideBalances || !hasRatios ? null : gw,
+      gross_loss: hideBalances || !hasRatios ? null : gl,
+      win_rate: hasRatios ? (total > 0 ? (wins / total) * 100 : 0) : null,
+      profit_factor: hasRatios ? (gl > 0 ? gw / gl : gw > 0 ? 999 : 0) : null,
+      payoff: hasRatios && wins > 0 && losses > 0 && gl > 0 ? (gw / wins) / (gl / losses) : null,
     };
   }
-  return streaksFromTrades(rawTrades);
+  return streaksFromTrades(rawTrades, hideBalances);
 }
 
 const RANGES: Record<string, { days: number; bucket: number }> = {
@@ -564,14 +602,14 @@ async function handle(req: Request): Promise<Response> {
       .order("close_time", { ascending: false }).limit(1000),
     sb.from("alerts").select("ts, level, text").eq("login", login).order("ts", { ascending: false }).limit(150),
     sb.from("strategy_names").select("magic, name").eq("login", login),
-    sb.rpc("get_streaks", { p_login: login }),
+    sb.rpc("get_trade_summary", { p_login: login }),
   ]);
   // Optional (missing before migration 0008 / 0009): never fail the dashboard over names or streaks
   if (namesRes.error) console.error("dash names query:", namesRes.error.message);
   if (streaksRes.error) console.error("dash streaks query:", streaksRes.error.message);
   const nameRows: any[] = !namesRes.error && Array.isArray(namesRes.data) ? namesRes.data : [];
   const names = new Map<number, string>(nameRows.map((r: any) => [Number(r.magic), String(r.name)]));
-  const streaks = normalizeStreaks(streaksRes, Array.isArray(trades.data) ? trades.data : []);
+  const streaks = normalizeStreaks(streaksRes, Array.isArray(trades.data) ? trades.data : [], authMode.hideBalances);
 
   const failed = [live, eq, sc, daily, stats, trades, alerts].filter((r: any) => r.error);
   failed.forEach((r: any) => console.error("dash query:", r.error.message));
