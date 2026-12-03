@@ -12,6 +12,26 @@ function renderExposure(L, hide) {
   }
 }
 
+/** True when the monitor could not tell which of several EAs on the same symbol owns this magic number. */
+const unidentified = s => Number(s.magic) > 0 && (s.link === "?" || /^\? \(/.test(s.name || ""));
+
+/** Strategy name cell: colour key, name (or "Not identified"), and for the Master Admin a rename button. */
+function nameCell(s) {
+  const key = `<i style="width:10px;height:10px;border-radius:3px;display:inline-block;flex:none;background:${colorOf(s.magic)}"></i>`;
+  const unk = unidentified(s);
+  const label = unk
+    ? `<em class="muted" title="${esc("Could be: " + (s.cands || "").replace(/ \/ /g, ", "))}">Not identified</em>`
+    : esc(s.name);
+  const tag = s.link === "dash" ? ` <span class="tag" title="Name chosen in the dashboard">named</span>` : "";
+  let btn = "";
+  if (S.data?.auth?.role === "admin" && Number(s.magic) > 0) {
+    btn = unk
+      ? ` <button class="btn sm nm-btn" data-name-magic="${s.magic}" title="Choose which EA this magic number belongs to">Name it</button>`
+      : ` <button class="nm-ico" data-name-magic="${s.magic}" title="Rename or choose the EA" aria-label="Rename strategy ${s.magic}">&#9998;</button>`;
+  }
+  return `<span class="st">${key}${label}${tag}${btn}</span>`;
+}
+
 function renderAttached(L) {
   const at = L.attached || [];
   $("attached").innerHTML = at.length ? `<table><thead><tr><th class="nosort">EA</th><th class="nosort">Chart</th><th class="nosort">Trades</th></tr></thead><tbody>` +
@@ -21,7 +41,7 @@ function renderAttached(L) {
 
 const COLS_FULL = [
   { k: "status", h: "Status", l: 1, v: s => RANK[s.status] ?? 9, f: s => `<span class="st" title="${esc(STATUS[s.status]?.l || s.status)}"><span class="dot" style="background:${STATUS[s.status]?.c || "var(--muted)"}"></span>${STATUS[s.status]?.t || esc(s.status)}</span>` },
-  { k: "name", h: "Strategy", l: 1, v: s => (s.name || "").toLowerCase(), f: s => `<span class="st"><i style="width:10px;height:10px;border-radius:3px;display:inline-block;background:${colorOf(s.magic)}"></i>${esc(s.name)}</span>` },
+  { k: "name", h: "Strategy", l: 1, v: s => (s.name || "").toLowerCase(), f: s => nameCell(s) },
   { k: "magic", h: "Magic", v: s => s.magic, f: s => s.magic || "-" },
   { k: "symbols", h: "Symbols", l: 1, v: s => s.symbols || "", f: s => esc(s.symbols) },
   { k: "pos", h: "Pos", v: s => s.pos ?? 0, f: s => s.pos ?? 0 },
@@ -74,8 +94,8 @@ function strategyRows(hide) {
   const all = (L.strategies || []).map(s => ({ ...s, _p: ps.get(Number(s.magic)) }));
   const isActive = s => s.status !== "STOPPED" || s.pos > 0 || s._p || Math.abs((hide ? s.real_month_pct : s.real_month) ?? 0) > 0.01;
   const rows = all.filter(s =>
-    (st === "all" ? true : st === "active" ? isActive(s) : s.status === st) &&
-    (!q || `${s.name || ""} ${s.magic} ${s.symbols || ""} ${s.ea || ""}`.toLowerCase().includes(q)));
+    (st === "all" ? true : st === "active" ? isActive(s) : st === "unidentified" ? unidentified(s) : s.status === st) &&
+    (!q || `${s.name || ""} ${s.magic} ${s.symbols || ""} ${s.ea || ""} ${unidentified(s) ? "not identified" : ""}`.toLowerCase().includes(q)));
   return { rows, total: all.length };
 }
 

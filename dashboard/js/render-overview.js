@@ -2,7 +2,7 @@
 // ------------------------------------------------------------------ render
 const STATUS = {
   RUNNING:   { c: "var(--good)",     t: "Running",     l: "Running - its EA is attached to a chart" },
-  "RUNNING?":{ c: "var(--warning)",  t: "Unconfirmed", l: "Running, but the EA name could not be confirmed (use Name overrides)" },
+  "RUNNING?":{ c: "var(--warning)",  t: "Unconfirmed", l: "Running, but the monitor could not tell which EA owns this magic number - use Name it" },
   ORPHAN:    { c: "var(--critical)", t: "Orphan",      l: "Orphan - open positions but its EA is not attached to any chart" },
   MANUAL:    { c: "var(--muted)",    t: "Manual",      l: "Manual trades (magic 0)" },
   STOPPED:   { c: "var(--axis)",     t: "Stopped",     l: "Stopped - history only" },
@@ -27,14 +27,7 @@ function render() {
   $("redactChip").textContent = hiddenBits.join(" & ") + " hidden";
   $("logoutBtn").textContent = S.shareMode ? "Exit share" : "Log out";
 
-  const accts = d.accounts || [];
-  $("acct").innerHTML = accts.map(a => `<option value="${a.login}" ${String(a.login) === String(d.login) ? "selected" : ""}>#${a.login} · ${esc(a.label || a.company || a.server || "")}</option>`).join("");
-  $("acct").classList.toggle("hide", accts.length < 2);
-  const cur = accts.find(a => String(a.login) === String(d.login)) || {};
-  const holder = d.live?.payload?.account?.name || cur.name || "";
-  $("acctLine").innerHTML = d.login != null
-    ? [`#${esc(d.login)}`, holder ? `<b>${esc(holder)}</b>` : "", esc(cur.label || cur.company || "")].filter(Boolean).join(" · ")
-    : "";
+  renderAccountSwitcher(d);
 
   if (!d.live) {
     if (d.login != null) S.login = String(d.login);
@@ -81,7 +74,12 @@ function render() {
     const fltTxt = hide ? pct(s.float_pct) : money(s.float);
     b.push(`Orphan positions: ${esc(s.name)} (#${s.magic}) has ${s.pos} open position(s), float ${fltTxt}, but its EA is not attached to a chart.`);
   });
-  $("banners").innerHTML = b.length ? `<div class="banner">${b.map(x => `<div>${x}</div>`).join("")}</div>` : "";
+  const unk = isAdmin ? (L.strategies || []).filter(unidentified) : [];
+  const unkTxt = unk.length
+    ? `<div class="banner info banner-act"><div>${unk.length} strateg${unk.length === 1 ? "y is" : "ies are"} not identified: several EAs trade the same symbol, so the monitor cannot tell which EA uses ${unk.length === 1 ? "that magic number" : "those magic numbers"}. Choose the EA with <b>Name it</b> in the Strategies table.</div>` +
+      `<button class="btn sm" id="showUnk">Show ${unk.length === 1 ? "it" : "them"}</button></div>`
+    : "";
+  $("banners").innerHTML = (b.length ? `<div class="banner">${b.map(x => `<div>${x}</div>`).join("")}</div>` : "") + unkTxt;
 
   const eq = (d.equity || []).map(p => ({ t: new Date(p.ts).getTime(), ...p }));
   const k = (l, v, s, c = "") => `<div class="kpi"><div class="l">${l}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`;
@@ -121,7 +119,7 @@ function render() {
   renderAlerts();
 
   const lastPush = L.utc ? new Date(L.utc * 1000).toLocaleString() : "-";
-  const acctRow = accts.find(a => String(a.login) === String(acc.login));
+  const acctRow = (d.accounts || []).find(a => String(a.login) === String(acc.login));
   const lblTxt = acctRow?.label ? `${acctRow.label} (#${acc.login})` : `Account #${acc.login}`;
   $("foot").textContent = `${lblTxt} · ${acc.company || ""} · ${acc.server || ""} · leverage 1:${acc.leverage || "-"} · monitor time ${lastPush} · dashboard refreshes every ${CFG.refreshSeconds || 30}s`;
 }

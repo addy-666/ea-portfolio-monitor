@@ -75,7 +75,7 @@ async function handle(req: Request): Promise<Response> {
   if (!auth.ok) return json({ error: "unauthorized" }, 401);
 
   if (req.method === "GET") {
-    const [accountsRes, tokensRes, sharesRes] = await Promise.all([
+    const [accountsRes, tokensRes, sharesRes, wdRes] = await Promise.all([
       sb
         .from("accounts")
         .select("login, server, company, currency, name, label, srv_offset, updated_at")
@@ -89,6 +89,7 @@ async function handle(req: Request): Promise<Response> {
         .from("share_links")
         .select("*")
         .order("created_at", { ascending: false }),
+      sb.rpc("watchdog_status"),
     ]);
     const err = accountsRes.error || tokensRes.error || sharesRes.error;
     if (err) return json({ error: err.message }, 500);
@@ -96,6 +97,8 @@ async function handle(req: Request): Promise<Response> {
       accounts: accountsRes.data ?? [],
       account_tokens: tokensRes.data ?? [],
       share_links: (sharesRes.data ?? []).map(publicShare),
+      // null before the watchdog migration is applied; the panel then explains that
+      watchdog: wdRes.error ? null : wdRes.data,
     });
   }
 
@@ -274,6 +277,81 @@ async function handle(req: Request): Promise<Response> {
     const { error } = await sb.from("share_links").delete().eq("id", id);
     if (error) return json({ error: error.message }, 500);
     return json({ ok: true });
+  }
+
+  if (action === "set_strategy_name") {
+    // Name a magic number (empty name = back to automatic detection). Applied by dash immediately and by
+    // monitor EA v1.13+ on its next upload (ingest returns the names).
+    const login = parseLogin(body.login);
+    const magic = parseLogin(body.magic);
+    if (login === null) return json({ error: "invalid login" }, 400);
+    if (magic === null) return json({ error: "invalid magic (manual trades, magic 0, cannot be renamed)" }, 400);
+    const name = String(body.name ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+    if (name.length > 64) return json({ error: "name is too long (64 characters at most)" }, 400);
+    if (name === "") {
+      const { error } = await sb.from("strategy_names").delete().eq("login", login).eq("magic", magic);
+      if (error) return json({ error: error.message }, 500);
+      return json({ ok: true, name: null });
+    }
+    const { data: acct, error: aErr } = await sb.from("accounts").select("login").eq("login", login).maybeSingle();
+    if (aErr) return json({ error: aErr.message }, 500);
+    if (!acct) return json({ error: "account not found" }, 404);
+    const { error } = await sb
+      .from("strategy_names")
+      .upsert({ login, magic, name, updated_at: new Date().toISOString() }, { onConflict: "login,magic" });
+    if (error) return json({ error: error.message }, 500);
+    return json({ ok: true, name });
+  }
+
+  if (action === "set_watchdog") {
+    const rows: { key: string; value: string }[] = [];
+    if (body.offline_min !== undefined) {
+      const m = Number(body.offline_min);
+      if (!Number.isInteger(m) || m < 3 || m > 1440) return json({ error: "offline_min must be 3-1440 minutes" }, 400);
+      rows.push({ key: "watchdog_offline_min", value: String(m) });
+    }
+    if (body.remind_min !== undefined) {
+      const m = Number(body.remind_min);
+      if (!Number.isInteger(m) || (m !== 0 && (m < 15 || m > 10080))) {
+        return json({ error: "remind_min must be 0 (off) or 15-10080 minutes" }, 400);
+      }
+      rows.push({ key: "watchdog_remind_min", value: String(m) });
+    }
+    if (!rows.length) return json({ error: "nothing to update" }, 400);
+    const { error } = await sb.from("config").upsert(rows, { onConflict: "key" });
+    if (error) return json({ error: error.message }, 500);
+    return json({ ok: true });
+  }
+
+  if (action === "set_account_watch") {
+    const login = parseLogin(body.login);
+    if (login === null) return json({ error: "invalid login" }, 400);
+    if (typeof body.watch !== "boolean") return json({ error: "watch must be boolean" }, 400);
+    const { data, error } = await sb.from("accounts").update({ watch: body.watch }).eq("login", login).select("login").maybeSingle();
+    if (error) return json({ error: error.message }, 500);
+    if (!data) return json({ error: "account not found" }, 404);
+    return json({ ok: true });
+  }
+
+  if (action === "set_telegram") {
+    // write-only: stored encrypted in Supabase Vault, never returned by any endpoint
+    const token = String(body.bot_token ?? "").trim();
+    const chat = String(body.chat_id ?? "").trim();
+    if (!/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(token)) return json({ error: "That does not look like a bot token (123456789:ABC...)" }, 400);
+    if (!/^(-?\d{3,20}|@[A-Za-z0-9_]{5,64})$/.test(chat)) return json({ error: "Chat id must be a number (e.g. -1001234567890) or @channelname" }, 400);
+    const { error } = await sb.rpc("watchdog_set_telegram", { p_token: token, p_chat: chat });
+    if (error) {
+      console.error("set_telegram failed, code", (error as any).code ?? "?");   // never log the message: it could echo the token
+      return json({ error: "could not store the Telegram settings" }, 500);
+    }
+    return json({ ok: true });
+  }
+
+  if (action === "watchdog_test") {
+    const { data, error } = await sb.rpc("watchdog_test");
+    if (error) return json({ error: error.message }, 500);
+    if (data === null || data === undefined) return json({ error: "Telegram is not set up yet - save a bot token and chat id first" }, 400);
+    return json({ ok: true, request_id: data });
   }
 
   return json({ error: "unknown action" }, 400);

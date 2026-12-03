@@ -102,6 +102,8 @@ function renderAdmin() {
     }).join("") + "</tbody></table>"
     : '<div class="empty">No share links yet.</div>';
 
+  renderWatchdog(ad.watchdog, accts);
+
   // Accounts table
   $("adminAcctsTbl").innerHTML = accts.length ? `<table><thead><tr><th class="l nosort">Login</th><th class="l nosort">Friendly Label</th><th class="l nosort">Broker</th><th class="l nosort">Last push</th><th class="nosort">Actions</th></tr></thead><tbody>` +
     accts.map(a => `<tr>
@@ -117,3 +119,56 @@ function renderAdmin() {
     : '<div class="empty">No MT5 accounts have pushed data yet.</div>';
 }
 
+
+// ------------------------------------------------------------------ Offline watchdog card
+function renderWatchdog(wd, accts) {
+  const dot = c => `<span class="dot" style="background:${c}"></span>`;
+  const ctl = ["wdOff", "wdRem", "wdSaveBtn", "wdTestBtn", "wdTok", "wdChat", "wdTgBtn"];
+  if (!wd) {
+    $("wdState").innerHTML = `<span class="st">${dot("var(--warning)")}Not installed yet - apply migration 0007 (offline watchdog) on Supabase.</span>`;
+    $("wdTbl").innerHTML = "";
+    ctl.forEach(id => $(id).disabled = true);
+    return;
+  }
+  ctl.forEach(id => $(id).disabled = false);
+  if (document.activeElement !== $("wdOff")) $("wdOff").value = wd.offline_min;
+  if (document.activeElement !== $("wdRem")) $("wdRem").value = wd.remind_min;
+
+  const tgTxt = wd.telegram_configured ? "Telegram set up" : "Telegram not set up - alerts only appear on the dashboard";
+  let test = "";
+  if (wd.last_test) {
+    const t = wd.last_test;
+    test = t.status_code === 200 ? `${dot("var(--good)")}Last test delivered ${dt(t.at)}`
+         : `${dot("var(--critical)")}Last test failed${t.status_code ? " (HTTP " + t.status_code + ")" : ""}${t.error ? ": " + esc(String(t.error).slice(0, 160)) : ""}`;
+  }
+  $("wdState").innerHTML = [
+    `<span class="st">${dot(wd.telegram_configured ? "var(--good)" : "var(--warning)")}${tgTxt}</span>`,
+    `<span class="st">${dot(wd.cron_active ? "var(--good)" : "var(--critical)")}${wd.cron_active ? "Check runs every 2 min" : "Scheduled check is not running"}</span>`,
+    `<span class="st">Last check ${wd.last_run ? ago(Date.now() - Date.parse(wd.last_run)) : "never"}</span>`,
+    test ? `<span class="st">${test}</span>` : "",
+  ].filter(Boolean).join("");
+  $("wdTgBox").open = !wd.telegram_configured;
+
+  const lbl = new Map((accts || []).map(a => [Number(a.login), a.label || a.company || ""]));
+  const rows = wd.accounts || [];
+  $("wdTbl").innerHTML = rows.length ? `<table><thead><tr><th class="l nosort">Account</th><th class="l nosort">Last upload</th><th class="l nosort">Status</th><th class="l nosort">Last Telegram</th><th class="l nosort">Alerts</th></tr></thead><tbody>` +
+    rows.map(r => {
+      let st;
+      if (!r.last_upload) st = `<span class="muted">No upload yet</span>`;
+      else if (r.status === "offline") st = `<span class="st">${dot("var(--critical)")}Offline since ${dt(r.since)}</span>`;
+      else if (r.status === "online") st = `<span class="st">${dot("var(--good)")}Online</span>`;
+      else st = `<span class="muted">Not checked yet</span>`;
+      const tg = r.last_tg_status == null ? "-" : (r.last_tg_status === 200 ? "Delivered" : `<span style="color:var(--critical)">HTTP ${Number(r.last_tg_status)}</span>`);
+      const on = r.watch !== false;
+      const name = lbl.get(Number(r.login));
+      return `<tr>
+        <td class="l"><span class="mono">#${r.login}</span>${name ? ` <span class="muted">· ${esc(name)}</span>` : ""}</td>
+        <td class="l muted">${r.last_upload ? dt(r.last_upload) + " · " + ago(Date.now() - Date.parse(r.last_upload)) : "-"}</td>
+        <td class="l">${st}</td>
+        <td class="l muted">${tg}</td>
+        <td class="l"><button class="switch${on ? " on" : ""}" role="switch" aria-checked="${on}" data-wd-watch="${r.login}" data-v="${on ? "0" : "1"}"
+            title="${on ? "Watched - click to mute this account" : "Muted - click to watch this account"}"><span class="knob"></span><span class="lbl">${on ? "On" : "Muted"}</span></button></td>
+      </tr>`;
+    }).join("") + "</tbody></table>"
+    : '<div class="empty">No accounts yet.</div>';
+}

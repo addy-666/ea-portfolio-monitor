@@ -17,17 +17,121 @@ Every change to this project is recorded here, newest first. Read this together 
 5. Versions: the system version is `vMAJOR.MINOR` (this file). The EA has its own `#property version`
    (`1.xx`), and each edge function has a Supabase deploy version number. All three are listed below.
 
-## Current state (2026-12-01)
+## Current state (2026-12-01 UTC / 2026-12-02 IST)
 
 | Part | Repo | Live |
 |---|---|---|
-| EA `mt5/PortfolioMonitor.mq5` | v1.12 (compiles, 0 errors / 0 warnings) | **v1.10** installed in the MT5 terminal; v1.12 still needs copying + compiling |
-| Migrations | 0001-0006 | 0001-0006 applied (see deployment log; 0002 superseded by 0004) |
-| `ingest` edge function | v1.3 code | deploy **v3**, matches repo |
-| `dash` edge function | v1.3 code | deploy **v2**, matches repo |
-| `admin` edge function | v1.3 code | deploy **v2**, matches repo |
-| Dashboard `dashboard/` | v1.3 | Vercel production `dpl_HcaVPaMbwuGKGJnS2R6X4rvuEeBW`, byte-identical to repo (SHA1 checked) |
-| Git | last commit `68d9272` (v1.0 + tooling) | v1.1, v1.2 and v1.3 are **not committed yet**; no git remote |
+| EA `mt5/PortfolioMonitor.mq5` | v1.13 (compiles, 0 errors / 0 warnings) | **v1.12 running** on account 375058340 (owner compiled it; checked 2026-12-02: 5 EAs on charts, no empty names). **v1.13 (dashboard names) not copied/compiled in the terminal yet.** |
+| Migrations | 0001-0008 | **0001-0008 applied** (see deployment log; 0002 superseded by 0004) |
+| `ingest` edge function | v1.5 code (returns `names`) | deploy **v4** (v1.5 code, 2026-12-01 19:14 UTC) |
+| `dash` edge function | v1.5 code (names overlay, account summaries, pending accounts) | deploy **v3** (v1.5 code, 2026-12-01 19:15 UTC) |
+| `admin` edge function | v1.5 code (`set_strategy_name`) | deploy **v4** (v1.5 code, 2026-12-01 19:16 UTC) |
+| Dashboard `dashboard/` | v1.5 (account switcher, strategy naming) | Vercel production `dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3` = **v1.5** (2026-12-01 19:40 UTC) at `ea-portfolio-monitor.vercel.app`. Rollback candidate: `dpl_792p51DRoN3Y2v5zd24HCGUNeVh1` (v1.4). |
+| Offline watchdog | `pm-watchdog` cron job in 0007 | **running** every 2 min since 18:14 UTC; account 375058340 recorded online. **Telegram not set up yet** (`telegram_configured: false`): the owner must save the bot token + chat id in Admin > Offline watchdog and send a test message. Until then outages only appear in the dashboard alerts. |
+| Git | branch `release/v1.3` (v1.4-v1.5 committed) | v1.1-v1.5 committed on `release/v1.3` (not merged into `main`; no git remote); EA v1.13 still needs copying + compiling in the MT5 terminal |
+
+---
+
+## [Unreleased]
+
+*(nothing pending deploy)*
+
+---
+
+## [v1.5] - 2026-12-01 UTC - strategy naming from the dashboard + account switcher
+
+### Added
+Why: all 5 EAs on account 375058340 trade `XAUUSD.vx`, so 9 magic numbers stayed "? (A / B / ...)" and the only fix was
+editing the EA's `InpNameOverrides` text. And switching between MT5 accounts was a bare dropdown beside the title that
+vanished with one account and showed nothing about each account.
+- **Migration `20261201000008_strategy_names.sql`** (**applied 2026-12-01 18:53 UTC**, MCP version `20261201185322`): table `strategy_names(login, magic, name, updated_at)`,
+  PK (login, magic), FK to accounts (cascade), name 1-64 chars without control characters, RLS on, REVOKE ALL (`service_role` only).
+- **`admin` v4** (**deployed 2026-12-01 19:16 UTC**): action `set_strategy_name` (login, magic > 0, name; whitespace/control characters collapsed, max 64; empty
+  name deletes the row = automatic detection again; 404 for an unknown account).
+- **`dash` v3** (**deployed 2026-12-01 19:15 UTC**): `applyStrategyNames()` renames live strategies (name, ea, link `dash`, status recomputed with the EA's rule),
+  marks the EA's chart linked, and renames past trades and period stats (retroactive, also for share links).
+  `accountSummary()`: every account in `accounts[]` gets `summary` (freshness, connection, algo, day %, DD %; equity, balance,
+  day P&L and float only when balances are shown). `pending_accounts[]` (Master Admin only): logins that have an ingest token
+  but no upload yet. Missing table / failed lookups never fail the response.
+- **`ingest` v4** (**deployed 2026-12-01 19:14 UTC**): response gains `names` ("magic<TAB>name" lines; empty string when none; omitted when the lookup fails).
+- **EA v1.13** (`mt5/PortfolioMonitor.mq5`): `JGetStr` (JSON string decoder), `ApplyDashNames`; naming priority is
+  dashboard > `InpNameOverrides` > automatic. A removed dashboard name goes back to detection only after the backend has
+  answered once (no flapping on a restart without network). Telegram info alert when a magic is named from the dashboard.
+  Compiles with MetaEditor64: 0 errors, 0 warnings. **Still needs to be copied/compiled in the live MT5 terminal** (v1.12 is running; until v1.13 runs, dashboard-saved names show on the dashboard immediately but not yet in Telegram/chart panel).
+- **Dashboard (`dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3`, deployed 2026-12-01 19:40 UTC)**:
+  - Account switcher (`js/accounts.js`) replaces the `<select>`: current account under the title as a button; the list shows
+    each account's state dot and text, equity and today's P&L (% only when hidden), pending accounts, search above 6 accounts,
+    arrow keys / Escape, and "+ Add an MT5 account" (opens Admin with the steps). Hidden for a single-account share link.
+  - Strategy naming (`js/naming.js`): "Not identified" + **Name it** for unresolved strategies, ✎ for the rest (Master Admin
+    only); dialog with the EAs on charts (same symbol first, magics each already owns), custom name, *Back to automatic*.
+    Info banner with the count and *Show them* (new status filter "Not identified"). Unresolved names in positions, trades and
+    curves read `#magic (not identified)`. One-off confirmation in the status line after saving.
+- Fixed while testing: the account summary / names / token lookups now tolerate a non-list response instead of returning 500
+  (the same guard in `ingest`, where a crash would have failed the EA's upload).
+- Tested: new suite (`applyStrategyNames` statuses and linking, `accountSummary` with/without balances, dash handler for admin
+  vs share incl. scoping and missing table, ingest wire format with quotes/tabs and failure path, admin validation /
+  sanitising / delete / 404) - pass; v1.3 and v1.4 suites still pass. Local browser verification against mock DB passed;
+  live deployment verified via `execute_sql` + `get_advisors` (`0008`), live CORS/`401` smoke tests (`ingest` v4, `dash` v3,
+  `admin` v4), HTTP SHA1 parity across all 18 `dashboard/` assets on Vercel production (`dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3`),
+  and live browser load of `https://ea-portfolio-monitor.vercel.app` (`#acctSw`, 9-strategy naming banner, `GET /dash?range=7d` 200, 0 console/network errors).
+
+---
+
+## [v1.4] - 2026-12-01 - server-side offline watchdog
+
+### Diagnosed (no code change needed) - 2026-12-01
+- **"EAs on charts: 7" when only 5 EAs (+ monitor) are attached** on account 375058340. Proven from the
+  monitor's own upload (`live_state.payload.attached`, 16:38 UTC): 7 entries, 2 of them with an empty EA
+  name, both `XAUUSD.vx H1` charts that have no EA. In the running (pre-fix) build,
+  `ChartGetString(id, CHART_EXPERT_NAME)` returns NULL for a chart without an EA, and NULL passes the old
+  `if(ea != "")` test, so empty charts were counted. The same empty entries were added as an EA-name
+  candidate, which is why unresolved strategies display as `? ( / SMC-Gold_v1.3 / ...)` with a blank
+  first name. **Already fixed in the repo** since v1.10-repo: `ScanCharts()` maps NULL to "" and trims
+  (`mt5/PortfolioMonitor.mq5` ~line 903) and `LinkStrategies()` skips empty names (~line 830). Takes effect
+  once v1.12 is compiled in the terminal.
+- **Not a bug, but a naming limitation**: all 5 EAs trade `XAUUSD.vx`, so the "one EA per symbol" rule
+  cannot name them. Only magics whose order comment contains the EA name were matched (1401101 = SMC-Gold_v1.3,
+  900901 = STR_Ladder_Replica_v1.5). 9 magics stay unresolved (`RUNNING?`): 1801400, 22222, 1701200, 99999,
+  750750, 122334, 102, 101, 601000. Fix: set the EA input `InpNameOverrides`, e.g. `1801400=DarkMoon,22222=QuantumTitan`
+  (the owner must supply the real magic-to-EA mapping).
+- Checked and correct in the same screenshot: Day P&L = closed today + current float (21.98 - 3.14 = 18.84);
+  Month < Week because the broker month started today (2026-12-01) while the week started Monday 2026-11-30;
+  equity/balance/margin level match the terminal.
+
+### Added
+Why: every alert came from the monitor EA itself, so if the VPS, the MT5 terminal or the EA died,
+nothing said so. The dashboard only showed "Stale" to someone already looking at it.
+- **Migration `20261201000007_offline_watchdog.sql`** (applied 2026-12-01 18:12 UTC):
+  - enables `pg_net`; adds `accounts.watch boolean default true` (per-account mute) and table
+    `watchdog_state` (status online/offline, since, last_notified, notify_count, last_request_id; RLS on, REVOKE ALL).
+  - config keys `watchdog_offline_min` (10), `watchdog_remind_min` (240, 0 = off), `watchdog_max_days` (7;
+    accounts silent longer are treated as retired and get no messages).
+  - `watchdog_check()` run by pg_cron job **`pm-watchdog` every 2 minutes**: Telegram "MONITOR OFFLINE" once,
+    "STILL OFFLINE" reminders, "Monitor back online" with approximate downtime (only if the outage was announced).
+    Offline and back-online events are also inserted into `alerts` (dedupe_key `wd:off:<epoch>` / `wd:on:<epoch>`,
+    no money figures, so share-link scrubbing is unaffected).
+  - Telegram credentials live in **Supabase Vault** (secret names `pm_tg_bot_token`, `pm_tg_chat_id`), sent through
+    `pm_telegram_send()` (SECURITY DEFINER, executable by nobody but the owner). pg_net is asynchronous; delivery
+    results are in `net._http_response` for about 6 hours.
+  - Admin RPCs (service_role only): `watchdog_status()` (settings, whether Telegram is set, cron active, per-account
+    state, last test result; never the secrets), `watchdog_test()`, `watchdog_set_telegram(token, chat)`.
+- **`admin` edge function**: GET returns `watchdog` (null if 0007 is not applied); new actions `set_watchdog`
+  (offline 3-1440 min, remind 0 or 15-10080 min), `set_account_watch`, `set_telegram` (validated, write-only,
+  error text never echoes the token), `watchdog_test`.
+- **Dashboard Admin panel**: new card "3. Offline watchdog" (status line, timing inputs, test button, Telegram
+  form that is write-only, per-account status/last Telegram result/mute switch). Accounts card is now "4".
+- Tested: admin actions under Node with a fake client (validation, auth, args passed to the RPCs, token not
+  echoed) - pass; existing v1.2/v1.3 harness still passes; Admin card driven in the browser against the mock
+  backend (test before setup -> clear error, save Telegram, test -> delivered, mute, timing validation, 375 px
+  phone width with no page overflow).
+- Tested live after applying 0007: `watchdog_check()` run against a fake account (login 999000001) inside a DO block that
+  ends in RAISE, so everything rolled back and nothing was sent. All 7 cases behaved as designed: fresh upload -> online, no
+  message; 25 min silent -> offline + 1 crit alert; immediate re-run -> no duplicate; last notice 5 h ago -> reminder;
+  upload resumes -> back online + info alert "after about 25 min"; muted -> silent; silent 9 days -> retired, silent.
+  Afterwards: no test rows left; `anon`/`authenticated` cannot execute any watchdog function, nobody but the owner can
+  execute `pm_telegram_send`; cron runs at 18:14 and 18:16 UTC succeeded. Live `admin` v3 returns 401 + CORS on a bad key.
+  Live dashboard loads with no console errors and contains the new card. **Not yet verified: a real Telegram delivery**
+  (needs the owner's bot token in Vault, then *Send test message*).
 
 ---
 
@@ -145,6 +249,18 @@ Every change to this project is recorded here, newest first. Read this together 
 | 2026-12-01 16:22 | `dash` v2, `admin` v2 (v1.3 code) | Supabase | 401 + CORS on bad/missing token; `OPTIONS` 200 |
 | 2026-12-01 16:32 | Dashboard v1.3 preview | Vercel `dpl_AY4exuCyTFew8dywZkCKvoiEP5sF` | all 16 file SHA1s match the repo |
 | 2026-12-01 16:33 | Dashboard v1.3 production | Vercel `dpl_HcaVPaMbwuGKGJnS2R6X4rvuEeBW` at ea-portfolio-monitor.vercel.app | served files byte-identical to repo; security headers present; live API reachable cross-origin (401 on invalid key) |
+
+| 2026-12-01 18:12 | Migration `offline_watchdog` (= file 0007, MCP version 20261201181216) | Supabase | rolled-back live test of `watchdog_check()` (7 cases) passed; grants checked; cron `pm-watchdog` runs succeeded 18:14 / 18:16 |
+| 2026-12-01 18:13 | `admin` v3 (v1.4 code) | Supabase | 401 + CORS on bad key, `OPTIONS` 200 |
+| 2026-12-01 18:16 | Dashboard v1.4 preview | Vercel `dpl_CMfTnHMUfzwA7NBzNJyYfGWC6Waz` | all 16 file SHA1s match the repo |
+| 2026-12-01 18:17 | Dashboard v1.4 production | Vercel `dpl_792p51DRoN3Y2v5zd24HCGUNeVh1` at ea-portfolio-monitor.vercel.app | served files byte-identical to repo; no console errors. Rollback candidate: `dpl_HcaVPaMbwuGKGJnS2R6X4rvuEeBW` (v1.3) |
+
+| 2026-12-01 18:53 | Migration `strategy_names` (= file 0008, MCP version `20261201185322`) | Supabase | RLS enabled (`service_role` only; `anon`/`authenticated` revoked), PK/FK/CHECK constraints, and security advisor (`INFO` no-policy only) verified |
+| 2026-12-01 19:14 | `ingest` v4 (v1.5 code) | Supabase | `verify_jwt = false`, `ACTIVE`; 401 + CORS on invalid token, `OPTIONS` 200 |
+| 2026-12-01 19:15 | `dash` v3 (v1.5 code) | Supabase | `verify_jwt = false`, `ACTIVE`; 401 + CORS on invalid key, `OPTIONS` 200; live `GET /dash?range=7d` 200 from dashboard |
+| 2026-12-01 19:16 | `admin` v4 (v1.5 code) | Supabase | `verify_jwt = false`, `ACTIVE`; 401 + CORS on invalid key, `OPTIONS` 200 |
+| 2026-12-01 19:40 | Dashboard v1.5 preview | Vercel `dpl_Bs1ym8QriHbZYf6hhD2F8hVHtAxy` | all 18 file SHA1s in `list_deployment_files` match local `dashboard/` |
+| 2026-12-01 19:40 | Dashboard v1.5 production | Vercel `dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3` at ea-portfolio-monitor.vercel.app | all 17 publicly served HTTP assets SHA1-identical to `dashboard/` (200 OK); security headers verified; live browser load rendered `#acctSw` + 9-strategy naming banner against live API with 0 console/network errors. Rollback candidate: `dpl_792p51DRoN3Y2v5zd24HCGUNeVh1` (v1.4) |
 
 ### How to deploy (as done above)
 - **Migrations**: Supabase MCP `apply_migration` or the SQL Editor. Avoid `supabase db push`: the remote

@@ -62,6 +62,15 @@ const validEpoch = (x: unknown): number | null => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 
+/** Dashboard strategy names in the compact form the EA parses: one "magic<TAB>name" per line. */
+function formatNames(rows: { magic: unknown; name: unknown }[]): string {
+  return rows
+    .map((r) => ({ m: Number(r.magic), n: String(r.name ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim() }))
+    .filter((r) => Number.isSafeInteger(r.m) && r.m > 0 && r.n !== "")
+    .map((r) => r.m + "\t" + r.n)
+    .join("\n");
+}
+
 async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method" }, 405);
@@ -219,15 +228,22 @@ async function handle(req: Request): Promise<Response> {
   // The EA compares it with its own upload cursor and re-sends history the backend is missing
   // (account deleted in Admin, or the EA pointed at a new Supabase project).
   let tradesThrough: number | undefined;
-  const last = await sb.from("trades").select("close_time").eq("login", login)
-    .not("close_time", "is", null).order("close_time", { ascending: false }).limit(1).maybeSingle();
+  const [last, namesRes] = await Promise.all([
+    sb.from("trades").select("close_time").eq("login", login)
+      .not("close_time", "is", null).order("close_time", { ascending: false }).limit(1).maybeSingle(),
+    sb.from("strategy_names").select("magic, name").eq("login", login).order("magic", { ascending: true }),
+  ]);
   if (!last.error) {
     const ms = last.data?.close_time ? Date.parse(last.data.close_time) : NaN;
     tradesThrough = Number.isFinite(ms) ? Math.floor(ms / 1000) + off : 0;
   }
 
+  // Strategy names chosen in the dashboard, as "magic<TAB>name" lines (EA v1.13+ applies them).
+  // Left out when the lookup fails (or before migration 0008), so the EA keeps the names it has.
+  const names = namesRes.error || !Array.isArray(namesRes.data) ? undefined : formatNames(namesRes.data);
+
   if (errors.length) return json({ ok: false, errors }, 500);
-  return json({ ok: true, trades: tradesSaved, trades_through: tradesThrough });
+  return json({ ok: true, trades: tradesSaved, trades_through: tradesThrough, names });
 }
 
 Deno.serve(async (req) => {

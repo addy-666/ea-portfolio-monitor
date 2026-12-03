@@ -25,9 +25,20 @@
   <header class="topbar">
     <div class="brand">
       <h1>EA Portfolio Monitor</h1>
-      <div class="acct-line" id="acctLine"></div>
+      <details class="acct-sw" id="acctSw">
+        <summary class="acct-btn" id="acctBtn" title="Switch account" aria-haspopup="listbox">
+          <span class="dot" id="acctDot"></span>
+          <span class="acct-main"><b id="acctName">-</b><span class="acct-line" id="acctLine"></span></span>
+          <span class="acct-caret" aria-hidden="true">&#9662;</span>
+        </summary>
+        <div class="acct-pop" id="acctPop">
+          <div class="acct-pop-hd"><b>Accounts</b><span class="muted small" id="acctCount"></span></div>
+          <input type="search" id="acctQ" class="hide" placeholder="Search login, label or broker" aria-label="Search accounts">
+          <div class="acct-list" id="acctList" role="listbox" aria-label="Accounts"></div>
+          <div class="acct-pop-ft" id="acctFoot"></div>
+        </div>
+      </details>
     </div>
-    <select id="acct" aria-label="Account"></select>
     <div class="chips">
       <span class="chip" id="liveChip"><span class="dot"></span><span>-</span></span>
       <span class="chip" id="connChip"></span>
@@ -97,6 +108,7 @@
           <option value="all">All statuses</option>
           <option value="active">Active (open or traded)</option>
           <option value="RUNNING">Running</option>
+          <option value="unidentified">Not identified</option>
           <option value="ORPHAN">Orphan</option>
           <option value="STOPPED">Stopped</option>
           <option value="MANUAL">Manual</option>
@@ -187,10 +199,56 @@
       <div class="tw" id="adminSharesTbl"></div>
     </div>
 
+    <div class="card">
+      <h2>3. Offline watchdog</h2>
+      <div class="sub">Runs on Supabase every 2 minutes, independent of the VPS. If an account stops uploading, it sends a Telegram alert, reminders while it stays down, and a message when it is back.</div>
+      <div id="wdState" class="wd-state"></div>
+      <div class="rowf">
+        <label>Alert after (minutes without upload)<input id="wdOff" type="number" min="3" max="1440" step="1"></label>
+        <label>Remind every (minutes, 0 = off)<input id="wdRem" type="number" min="0" max="10080" step="1"></label>
+        <button class="btn" id="wdSaveBtn">Save timing</button>
+        <button class="btn" id="wdTestBtn">Send test message</button>
+      </div>
+      <details id="wdTgBox" class="wd-tg">
+        <summary>Telegram bot <span class="muted small">(stored encrypted in Supabase Vault, never shown again)</span></summary>
+        <div class="rowf" style="margin-top:8px">
+          <label>Bot token<input id="wdTok" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:ABC..."></label>
+          <label>Chat id<input id="wdChat" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. 123456789"></label>
+          <button class="btn pri" id="wdTgBtn">Save Telegram</button>
+        </div>
+        <div class="small muted">Use the same bot and chat as the monitor EA. To replace them, enter both again.</div>
+      </details>
+      <div class="tw" id="wdTbl"></div>
+    </div>
+
     <div class="card" style="margin-bottom:0">
-      <h2>3. Accounts</h2>
+      <h2>4. Accounts</h2>
       <div class="sub">Set friendly labels for your accounts (does not affect MT5 ingest).</div>
       <div class="tw" id="adminAcctsTbl"></div>
+    </div>
+  </div>
+</div>
+
+<div id="nameModal" class="modal-bg hide" role="dialog" aria-modal="true" aria-labelledby="nameTitle">
+  <div class="modal modal-sm">
+    <div class="modal-hd">
+      <h2 id="nameTitle">Name strategy</h2>
+      <div class="spacer"></div>
+      <button class="btn" id="nameClose">Close</button>
+    </div>
+    <div class="sub" id="nameInfo"></div>
+    <div id="nameErr" class="banner hide"></div>
+    <div class="name-q">Which EA does this magic number belong to?</div>
+    <div class="name-opts" id="nameOpts" role="radiogroup" aria-label="EA"></div>
+    <label class="name-opt name-custom">
+      <input type="radio" name="nmPick" value="__custom" id="nameCustomPick">
+      <span class="name-txt"><b>Another name</b><input id="nameCustom" type="text" maxlength="64" placeholder="e.g. DarkMoon basket" aria-label="Custom name"></span>
+    </label>
+    <div class="small muted" id="nameHint"></div>
+    <div class="name-actions">
+      <button class="btn hide" id="nameReset" title="Forget this name and let the monitor detect it again">Back to automatic</button>
+      <div class="spacer"></div>
+      <button class="btn pri" id="nameSave">Save name</button>
     </div>
   </div>
 </div>
@@ -206,6 +264,8 @@
 <script src="js/render-activity.js"></script>
 <script src="js/admin.js"></script>
 <script src="js/admin-actions.js"></script>
+<script src="js/accounts.js"></script>
+<script src="js/naming.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

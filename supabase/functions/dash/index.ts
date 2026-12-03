@@ -319,6 +319,60 @@ function redactResponse(
   return { live: redactedLive, equity, strategy_curve, daily, period_stats, trades, alerts };
 }
 
+/**
+ * Applies strategy names chosen in the dashboard (strategy_names) to everything that shows a strategy name.
+ * Mirrors the monitor EA's own rules (v1.13): a named strategy counts as running when an EA with exactly that
+ * name is attached to a chart; otherwise it is an orphan (open positions) or stopped.
+ * Trades and period stats carry the name stored when the trade closed, so renaming is retroactive here.
+ */
+function applyStrategyNames(
+  live: any,
+  periodStats: any[],
+  trades: any[],
+  names: Map<number, string>,
+): { live: any; period_stats: any[]; trades: any[] } {
+  if (!names.size) return { live, period_stats: periodStats, trades };
+  const nameOf = (m: unknown) => names.get(Number(m));
+  let outLive = live;
+  const p = live?.payload;
+  if (p && Array.isArray(p.strategies)) {
+    const onCharts = new Set((Array.isArray(p.attached) ? p.attached : []).map((a: any) => String(a?.name ?? "")));
+    const strategies = p.strategies.map((s: any) => {
+      const n = nameOf(s?.magic);
+      if (!n || Number(s.magic) === 0) return s;
+      const attached = onCharts.has(n);
+      const status = attached ? "RUNNING" : (Number(s.pos) > 0 ? "ORPHAN" : "STOPPED");
+      return { ...s, name: n, ea: n, link: "dash", cands: "", attached, status };
+    });
+    const attached = Array.isArray(p.attached)
+      ? p.attached.map((a: any) => (a?.linked || ![...names.values()].includes(String(a?.name ?? "")) ? a : { ...a, linked: true }))
+      : p.attached;
+    outLive = { ...live, payload: { ...p, strategies, attached } };
+  }
+  const rename = (rows: any[]) => rows.map((r) => (nameOf(r?.magic) ? { ...r, strategy: nameOf(r.magic) } : r));
+  return { live: outLive, period_stats: rename(periodStats), trades: rename(trades) };
+}
+
+/** One line per account for the account switcher: freshness, connection and (unless hidden) equity / day P&L. */
+function accountSummary(row: any, hideBalances: boolean) {
+  if (!row) return null;
+  const acct = row.acct ?? row.payload?.acct ?? {};
+  const s: Record<string, unknown> = {
+    updated_at: row.updated_at ?? null,
+    connected: typeof acct.connected === "boolean" ? acct.connected : null,
+    algo_enabled: typeof acct.algo_enabled === "boolean" ? acct.algo_enabled : null,
+    day_pnl_pct: num(acct.day_pnl_pct),
+    dd_now_pct: num(acct.dd_now_pct),
+  };
+  if (!hideBalances) {
+    s.balance = num(acct.balance);
+    s.equity = num(acct.equity);
+    s.day_pnl = num(acct.day_pnl);
+    s.float = num(acct.float);
+  }
+  return s;
+}
+
 const RANGES: Record<string, { days: number; bucket: number }> = {
   "1d": { days: 1, bucket: 120 },
   "7d": { days: 7, bucket: 900 },
@@ -365,12 +419,36 @@ async function handle(req: Request): Promise<Response> {
   if (authMode.role === "share") {
     acctQuery = acctQuery.in("login", authMode.allowedLogins);
   }
-  const accountsRes = await acctQuery;
+  // Freshness + headline figures of every visible account, for the account switcher
+  let summQuery = sb.from("live_state").select("login, updated_at, acct:payload->acct");
+  if (authMode.role === "share") summQuery = summQuery.in("login", authMode.allowedLogins);
+  const [accountsRes, summRes, tokRes] = await Promise.all([
+    acctQuery,
+    summQuery,
+    // Master Admin also sees accounts that have an ingest token but have not uploaded yet
+    authMode.role === "admin"
+      ? sb.from("account_tokens").select("login, label, created_at")
+      : Promise.resolve({ data: [], error: null }),
+  ]);
   if (accountsRes.error) {
     console.error("dash accounts query:", accountsRes.error.message);
     return json({ error: isShare ? "query_failed" : accountsRes.error.message }, 500);
   }
-  const accounts = (accountsRes.data ?? []).map((a: any) => (authMode.hideName ? stripHolderName(a) : a));
+  if (summRes.error) console.error("dash summary query:", summRes.error.message);
+  const summRows: any[] = !summRes.error && Array.isArray(summRes.data) ? summRes.data : [];
+  const summ = new Map<number, any>(summRows.map((r: any) => [Number(r.login), r]));
+  const accounts = (accountsRes.data ?? []).map((a: any) => ({
+    ...(authMode.hideName ? stripHolderName(a) : a),
+    summary: accountSummary(summ.get(Number(a.login)), authMode.hideBalances),
+  }));
+  const known = new Set(accounts.map((a: any) => Number(a.login)));
+  const pendingMap = new Map<number, any>();
+  const tokRows: any[] = !(tokRes as any).error && Array.isArray((tokRes as any).data) ? (tokRes as any).data : [];
+  for (const t of tokRows) {
+    const l = Number(t.login);
+    if (!known.has(l) && !pendingMap.has(l)) pendingMap.set(l, { login: l, label: t.label || "", created_at: t.created_at });
+  }
+  const pending_accounts = [...pendingMap.values()].sort((a, b) => a.login - b.login);
 
   const authMeta = {
     role: authMode.role,
@@ -385,6 +463,7 @@ async function handle(req: Request): Promise<Response> {
       auth: authMeta,
       login: requestedLogin,
       accounts: [],
+      pending_accounts,
       live: null,
       equity: [],
       strategy_curve: [],
@@ -407,6 +486,7 @@ async function handle(req: Request): Promise<Response> {
         auth: authMeta,
         login: requestedLogin,
         accounts,
+        pending_accounts,
         live: null,
         equity: [],
         strategy_curve: [],
@@ -425,7 +505,7 @@ async function handle(req: Request): Promise<Response> {
   const since = new Date(Date.now() - range.days * 86400_000).toISOString();
   const dailySince = new Date(Date.now() - Math.max(range.days, 120) * 86400_000).toISOString().slice(0, 10);
 
-  const [live, eq, sc, daily, stats, trades, alerts] = await Promise.all([
+  const [live, eq, sc, daily, stats, trades, alerts, namesRes] = await Promise.all([
     sb.from("live_state").select("payload, updated_at").eq("login", login).maybeSingle(),
     sb.rpc("get_equity", { p_login: login, p_since: since, p_bucket: range.bucket }),
     sb.rpc("get_strategy_curve", { p_login: login, p_since: since, p_bucket: Math.max(range.bucket, 300) }),
@@ -434,7 +514,12 @@ async function handle(req: Request): Promise<Response> {
     sb.from("trades").select("*").eq("login", login).gte("close_time", since)
       .order("close_time", { ascending: false }).limit(1000),
     sb.from("alerts").select("ts, level, text").eq("login", login).order("ts", { ascending: false }).limit(150),
+    sb.from("strategy_names").select("magic, name").eq("login", login),
   ]);
+  // Optional (missing before migration 0008): never fail the dashboard over names
+  if (namesRes.error) console.error("dash names query:", namesRes.error.message);
+  const nameRows: any[] = !namesRes.error && Array.isArray(namesRes.data) ? namesRes.data : [];
+  const names = new Map<number, string>(nameRows.map((r: any) => [Number(r.magic), String(r.name)]));
 
   const failed = [live, eq, sc, daily, stats, trades, alerts].filter((r: any) => r.error);
   failed.forEach((r: any) => console.error("dash query:", r.error.message));
@@ -452,6 +537,9 @@ async function handle(req: Request): Promise<Response> {
     trades: trades.data ?? [],
     alerts: alerts.data ?? [],
   };
+
+  const named = applyStrategyNames(out.live, out.period_stats, out.trades, names);
+  out = { ...out, live: named.live, period_stats: named.period_stats, trades: named.trades };
 
   if (authMode.hideName && out.live?.payload?.account) {
     out.live = { ...out.live, payload: { ...out.live.payload, account: stripHolderName(out.live.payload.account) } };
@@ -474,6 +562,7 @@ async function handle(req: Request): Promise<Response> {
     auth: authMeta,
     login,
     accounts,
+    pending_accounts,
     ...out,
     errors,
   });

@@ -37,6 +37,7 @@ let S = {
   priv: { bal: store.get("pm_priv_bal") === "1", name: store.get("pm_priv_name") === "1" },
   filter: { q: "", status: "all" },
   showAllTrades: false,
+  flash: "",
   timer: null,
   busy: false,
   abort: null,
@@ -77,6 +78,9 @@ const compact = v => { const a = Math.abs(v); if (a >= 1e6) return (v / 1e6).toF
 const dt = (iso, withDate = true) => { if (!iso) return "-"; const d = new Date(iso); return withDate ? d.toLocaleString([], { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
 const ago = ms => { const s = Math.max(0, Math.round(ms / 1000)); if (s < 90) return s + "s ago"; if (s < 5400) return Math.round(s / 60) + "m ago"; if (s < 129600) return Math.round(s / 3600) + "h ago"; return Math.round(s / 86400) + "d ago"; };
 const holdStr = sec => { sec = Math.max(0, sec | 0); const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
+
+// "? (EA1 / EA2 / ...)" is the monitor's placeholder for a magic number it could not match to one EA
+const stratLabel = (name, magic) => /^\? \(/.test(name || "") ? `#${magic} (not identified)` : (name || `Magic ${magic}`);
 
 // colour follows the entity (magic number), never its rank
 const SLOTS = ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6", "--s7", "--s8"];

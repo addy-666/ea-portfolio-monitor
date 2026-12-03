@@ -1,6 +1,6 @@
 "use strict";
 function renderPositions(hide) {
-  const L = S.data.live.payload, names = new Map((L.strategies || []).map(s => [Number(s.magic), s.name]));
+  const L = S.data.live.payload, names = new Map((L.strategies || []).map(s => [Number(s.magic), stratLabel(s.name, s.magic)]));
   let ps = (L.positions || []).slice();
   if (S.sel != null) ps = ps.filter(p => Number(p.magic) === S.sel);
   ps.sort((a, b) => ((hide ? a.pl_pct : a.pl) ?? 0) - ((hide ? b.pl_pct : b.pl) ?? 0));
@@ -26,13 +26,13 @@ function renderTrades(hide) {
     const net = tr.reduce((a, t) => a + (t.net || 0), 0);
     $("trSub").textContent = `${tr.length} trade${tr.length === 1 ? "" : "s"} in range${S.sel != null ? " for the selected strategy" : ""} · net ${money(net)}` + (tr.length >= 1000 ? " (latest 1,000)" : "");
     $("trTbl").innerHTML = tr.length ? `<thead><tr><th class="l nosort">Closed</th><th class="l nosort">Strategy</th><th class="l nosort">Symbol</th><th class="l nosort">Side</th><th class="nosort">Lots</th><th class="nosort">Held</th><th class="nosort">MAE</th><th class="nosort">Net</th></tr></thead><tbody>` +
-      tr.slice(0, lim).map(t => `<tr><td class="l muted">${dt(t.close_time)}</td><td class="l">${esc(t.strategy)}</td><td class="l">${esc(t.symbol)}</td><td class="l">${t.dir > 0 ? "BUY" : t.dir < 0 ? "SELL" : "-"}</td><td>${(t.lots ?? 0).toFixed(2)}</td><td>${holdStr(t.hold_sec)}</td><td class="${cls(t.mae)}">${t.mae == null ? "-" : money(t.mae)}</td><td class="${cls(t.net)}">${money(t.net)}</td></tr>`).join("") + "</tbody>"
+      tr.slice(0, lim).map(t => `<tr><td class="l muted">${dt(t.close_time)}</td><td class="l">${esc(stratLabel(t.strategy, t.magic))}</td><td class="l">${esc(t.symbol)}</td><td class="l">${t.dir > 0 ? "BUY" : t.dir < 0 ? "SELL" : "-"}</td><td>${(t.lots ?? 0).toFixed(2)}</td><td>${holdStr(t.hold_sec)}</td><td class="${cls(t.mae)}">${t.mae == null ? "-" : money(t.mae)}</td><td class="${cls(t.net)}">${money(t.net)}</td></tr>`).join("") + "</tbody>"
       : '<tbody><tr><td class="empty">No closed trades in this range</td></tr></tbody>';
   } else {
     const netPct = tr.reduce((a, t) => a + (t.net_pct || 0), 0);
     $("trSub").textContent = `${tr.length} trade${tr.length === 1 ? "" : "s"} in range${S.sel != null ? " for the selected strategy" : ""} · net ${pct(netPct)}` + (tr.length >= 1000 ? " (latest 1,000)" : "");
     $("trTbl").innerHTML = tr.length ? `<thead><tr><th class="l nosort">Closed</th><th class="l nosort">Strategy</th><th class="l nosort">Symbol</th><th class="l nosort">Side</th><th class="nosort">Held</th><th class="nosort">Return %</th><th class="l nosort">Result</th></tr></thead><tbody>` +
-      tr.slice(0, lim).map(t => `<tr><td class="l muted">${dt(t.close_time)}</td><td class="l">${esc(t.strategy)}</td><td class="l">${esc(t.symbol)}</td><td class="l">${t.dir > 0 ? "BUY" : t.dir < 0 ? "SELL" : "-"}</td><td>${holdStr(t.hold_sec)}</td><td class="${cls(t.net_pct)}">${pct(t.net_pct)}</td><td class="l ${t.result === "win" ? "pos" : (t.result === "loss" ? "neg" : "muted")}">${esc((t.result || "-").toUpperCase())}</td></tr>`).join("") + "</tbody>"
+      tr.slice(0, lim).map(t => `<tr><td class="l muted">${dt(t.close_time)}</td><td class="l">${esc(stratLabel(t.strategy, t.magic))}</td><td class="l">${esc(t.symbol)}</td><td class="l">${t.dir > 0 ? "BUY" : t.dir < 0 ? "SELL" : "-"}</td><td>${holdStr(t.hold_sec)}</td><td class="${cls(t.net_pct)}">${pct(t.net_pct)}</td><td class="l ${t.result === "win" ? "pos" : (t.result === "loss" ? "neg" : "muted")}">${esc((t.result || "-").toUpperCase())}</td></tr>`).join("") + "</tbody>"
       : '<tbody><tr><td class="empty">No closed trades in this range</td></tr></tbody>';
   }
 }
@@ -49,7 +49,7 @@ function renderAlerts() {
 function exportPositions() {
   if (!S.data?.live) return;
   const hide = Boolean(S.data.auth?.hide_balances), L = S.data.live.payload;
-  const names = new Map((L.strategies || []).map(s => [Number(s.magic), s.name]));
+  const names = new Map((L.strategies || []).map(s => [Number(s.magic), stratLabel(s.name, s.magic)]));
   let ps = L.positions || [];
   if (S.sel != null) ps = ps.filter(p => Number(p.magic) === S.sel);
   const iso = t => (t > 0 ? new Date((t - (L.account?.srv_offset || 0)) * 1000).toISOString() : "");

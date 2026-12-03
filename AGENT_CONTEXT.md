@@ -7,7 +7,7 @@
 > **[CHANGELOG.md](CHANGELOG.md) is the history**: every change, every deployment (with IDs), and the
 > *Current state* table of what is in the repo vs. live. Read it next, and add an entry for every change you make.
 
-Last updated: 2026-12-01 (v1.1, multi-account per-account ingest tokens, read-only share links, new Supabase deployment `nliyfpizsvrypakkiart`; v1.2 audit fixes: idempotent alerts, trade-history resync, deposit-adjusted curves, share-link privacy; v1.3: per-link show-name toggle, admin privacy mode, error-handling hardening, dashboard search/filter/CSV and responsive layout).
+Last updated: 2026-12-01 (v1.1-v1.3 deployed; v1.4 server-side offline watchdog; v1.5 strategy naming from the dashboard + account switcher deployed to Supabase & Vercel, EA v1.13 pending terminal compile).
 
 ---
 
@@ -104,7 +104,7 @@ Design decisions and the reasons for them:
 | | `InpStratFloatPct` | 3.0 | A strategy's float ≤ −X% of balance. |
 | | `InpMarginLvlPct` | 300 | Margin level below X% (cooldown 30 min). |
 | | `InpCooldownMin` | 60 | Cooldown for repeating threshold alerts. |
-| Discovery | `InpNameOverrides` | "" | `magic=Name,magic=Name`. Highest priority naming. |
+| Discovery | `InpNameOverrides` | "" | `magic=Name,magic=Name`. Second priority: names set in the dashboard (v1.13) win. |
 | | `InpHideIdleDays` | 30 | Hide stopped strategies idle longer than this from Telegram reports. |
 | Panel | `InpShowPanel`, `InpPanelX/Y`, `InpFontSize` | true, 8, 20, 8 | On-chart table. |
 
@@ -132,7 +132,8 @@ Design decisions and the reasons for them:
 
 ### 4.5 EA discovery and naming (`ScanCharts` + `LinkStrategies`)
 - Charts are walked with `ChartFirst/ChartNext`; `ChartGetString(id, CHART_EXPERT_NAME)` gives the attached EA name. The monitor's own chart is skipped.
-- Candidate matching order: `InpNameOverrides` (`config`) → single EA on symbol (`symbol`) → normalized comment match (`comment`) → magic within ±10 (`magic`) → unresolved `? (A / B)`.
+- Candidate matching order: name set in the dashboard (`dash`, v1.13) → `InpNameOverrides` (`config`) → single EA on symbol (`symbol`) → normalized comment match (`comment`) → magic within ±10 (`magic`) → unresolved `? (A / B)` (link `?`).
+- Dashboard names (v1.13): every successful upload's response carries `names` ("magic<TAB>name" lines, from `strategy_names`). `JGetStr` decodes it, `ApplyDashNames` rebuilds `g_dashNames` when the text changes and relinks at once (Telegram info alert "Magic #… named … from the dashboard"). A removed name resets `link` to "" so detection runs again, but only after the backend has answered once (`g_dashKnown`), so a restart without network keeps the persisted names. A `dash`/`config` name counts as running when an EA with exactly that name is on a chart.
 - Statuses: `MANUAL`, `RUNNING`, `RUNNING?`, `ORPHAN` (critical alert once per episode), `STOPPED`. Attached EAs with no linked magic appear as Idle.
 
 ### 4.6 Definitions used in calculations
@@ -174,8 +175,10 @@ Response: `{"ok":true,"trades":n,"trades_through":t}`, or `401` (bad/disabled to
 
 | Table | Key | Written by | Notes |
 |---|---|---|---|
-| `config(key,value)` | `key` | SQL / operator | `dash_token_sha256` (Master Admin key hash) |
-| `accounts` | `login` | `ingest`, `admin` | `srv_offset`, `company`, `server`, `label`, `updated_at` |
+| `config(key,value)` | `key` | SQL / operator, `admin` | `dash_token_sha256` (Master Admin key hash); watchdog settings `watchdog_offline_min` (10), `watchdog_remind_min` (240, 0 = off), `watchdog_max_days` (7), `watchdog_last_test_req` (migration 0007) |
+| `accounts` | `login` | `ingest`, `admin` | `srv_offset`, `company`, `server`, `label`, `updated_at`, `watch` (watchdog mute switch, migration 0007) |
+| `strategy_names` | `(login, magic)` (FK to accounts, cascade) | `admin` | Names chosen in the dashboard (migration 0008): `name` 1-64 chars, no control characters, `magic > 0`. Applied by `dash` (live strategies, trades, period stats) and returned by `ingest` as `names`. |
+| `watchdog_state` | `login` (FK, cascade) | `watchdog_check()` | `status` online/offline, `since`, `last_notified`, `notify_count`, `last_request_id` (pg_net id of the last Telegram message), `checked_at` (migration 0007) |
 | `account_tokens` | `id` (uuid) | `admin` | Per-account ingest tokens (`login`, `label`, `token_prefix`, `token_hash` unique, `enabled`, `last_used_at`) |
 | `share_links` | `id` (uuid) | `admin` | Read-only share links (`label`, `token_prefix`, `token_hash` unique, `allowed_logins` `bigint[]`, `show_balances`, `show_name` (migration 0006, default false), `enabled`, `expires_at`, `last_used_at`) |
 | `live_state(login, payload jsonb, updated_at)` | `login` | `ingest` | Full payload minus trades and alerts |
@@ -191,6 +194,14 @@ SQL functions (granted to `service_role` only, `set search_path = public`):
 - `get_period_stats(p_login, p_since)`
 - `prune_old_points()` (`20261130000004_retention_fix.sql`): epoch-bucketed UTC retention keeping 1 row per 15-min bucket (`equity_points`) / 1-hour bucket (`strategy_points`) after 30 days, and deleting `alerts` older than 180 days, run daily via `pg_cron` (`17 3 * * *`).
 
+**Offline watchdog (migration 0007, v1.4).** pg_cron job `pm-watchdog` runs `watchdog_check()` every 2 minutes. It compares
+`live_state.updated_at` with `watchdog_offline_min` and sends Telegram itself via `pg_net` (OFFLINE once, STILL OFFLINE every
+`watchdog_remind_min`, back online with the downtime; muted accounts and accounts silent > `watchdog_max_days` get nothing).
+Offline/online events also go into `alerts` (`dedupe_key` `wd:off:<epoch>` / `wd:on:<epoch>`). The bot token and chat id are
+Supabase **Vault** secrets `pm_tg_bot_token` / `pm_tg_chat_id`, read only by `pm_telegram_send()` (SECURITY DEFINER, no role may
+execute it directly). Admin RPCs (`service_role`): `watchdog_status()` (never returns secrets), `watchdog_test()`,
+`watchdog_set_telegram()`. Delivery results: `net._http_response` (kept ~6 h). Helpers `pm_cfg_int()`, `pm_fmt_dur()`.
+
 ---
 
 ## 7. Dashboard & Admin APIs
@@ -202,19 +213,23 @@ Header `x-dash-token` accepts either:
 
 When `hide_name = true` the account holder's `name` is removed (from `accounts[]` and `live.payload.account`). When `hide_balances = true`, `redactResponse()` nulls all money/lot fields (including `net_dep`/`adj_min`), adds `*_pct` fields, adds `exposure[].bias`, `trades[].result`, and scrubs `$` / any `<3-letter code> 1,234.56` / `lots` substrings from `alerts`. `equity[].eq_ret_pct`, `bal_ret_pct` and `dd_pct` are deposit-adjusted (same definition as the EA's account DD).
 
-Returns `{ server_time, auth: { role, label, hide_balances, hide_name }, login, accounts[], live, equity[], strategy_curve[], daily[], period_stats[], trades[], alerts[], errors[] }`. For share viewers `errors[]` is a generic notice; raw database messages are only logged server-side and shown to the Master Admin.
+Returns `{ server_time, auth: { role, label, hide_balances, hide_name }, login, accounts[] (each with `summary`: updated_at, connected, algo_enabled, day_pnl_pct, dd_now_pct, plus balance/equity/day_pnl/float unless balances are hidden), pending_accounts[] (Master Admin only: logins with an ingest token but no upload yet), live, equity[], strategy_curve[], daily[], period_stats[], trades[], alerts[], errors[] }`. For share viewers `errors[]` is a generic notice; raw database messages are only logged server-side and shown to the Master Admin.
 
 All three functions wrap their handler in a top-level `try/catch` that returns JSON `500` **with CORS headers** (an escaped exception would show up in the browser only as a CORS error).
 
 ### `GET/POST <apiBase>/admin`
 Header `x-dash-token` accepts **ONLY** the Master Admin key (`share_links` tokens receive `401`).
-- `GET`: returns `{ accounts, account_tokens, share_links }` (hashes never returned; `share_links` is read with `*` so the panel works before migration 0006).
-- `POST` actions: `create_ingest_token`, `toggle_ingest_token`, `delete_ingest_token`, `update_account_label`, `delete_account`, `create_share_link` (`show_balances`, `show_name`, `expires_days`), `update_share_link` (any of `label`, `show_balances`, `show_name`, `enabled`, `allowed_logins`, `expires_days`), `delete_share_link`.
+- `GET`: returns `{ accounts, account_tokens, share_links, watchdog }` (hashes never returned; `share_links` is read with `*` so the panel works before migration 0006; `watchdog` = `watchdog_status()` or null before migration 0007).
+- `POST` actions: `create_ingest_token`, `toggle_ingest_token`, `delete_ingest_token`, `update_account_label`, `delete_account`, `create_share_link` (`show_balances`, `show_name`, `expires_days`), `update_share_link` (any of `label`, `show_balances`, `show_name`, `enabled`, `allowed_logins`, `expires_days`), `delete_share_link`, and (v1.4) `set_watchdog` (`offline_min` 3-1440, `remind_min` 0 or 15-10080), `set_account_watch` (`login`, `watch`), `set_telegram` (`bot_token`, `chat_id`; write-only, stored in Vault), `watchdog_test`, and (v1.5) `set_strategy_name` (`login`, `magic` > 0, `name` up to 64 chars after removing control characters; empty name deletes it = automatic detection again).
+
+`ingest` (v1.5) also returns `names`: the account's `strategy_names` as "magic<TAB>name" lines (empty string when none; left out if the lookup fails, so the EA keeps its names). `dash` applies the same names to `live.payload.strategies` (name, ea, link `dash`, status recomputed like the EA: an EA with that exact name on a chart = RUNNING, else ORPHAN with open positions or STOPPED), marks that chart `linked`, and renames `trades[].strategy` and `period_stats[].strategy`, so renaming is retroactive and applies to share links.
 
 ### Dashboard UI (`dashboard/index.html`, `styles.css`, `js/*.js`)
 - **Login**: API base + Access key (Master Admin key or share token), stored in `localStorage` (`pm_api`, `pm_key`, `pm_range`, `pm_theme`, `pm_login`, `pm_priv_bal`, `pm_priv_name`). Opening `#share=<token>` or `?share=<token>` enters share mode without overwriting `localStorage` `pm_key` (`?share=` is rewritten to `#share=` via `history.replaceState`); supports `hashchange` (which also closes the admin modal).
-- **Header**: sticky on desktop (static on phones), account line (`#login · holder name · label`), status chips, range buttons, manual refresh, **Privacy** menu (Master Admin only: hide balances/lots and/or holder name, enforced server-side), Admin, Theme, Log out.
-- **Master Admin modal**: opened via **Admin** button (visible only when `auth.role === "admin"`). Share links have on/off switches for *Balances / lots* and *Holder name*; buttons are disabled while a request is in flight.
+- **Account switcher (v1.5, `js/accounts.js`)**: the current account (label, `#login · holder · broker`, state dot) is a button under the title; it opens a list of all accounts with live state (Live / no update for … / broker disconnected / algo off), equity and today's P&L (% only when balances are hidden), a search box above 6 accounts, arrow-key navigation, and for the Master Admin the accounts that have a token but no upload yet plus **+ Add an MT5 account** (opens Admin with the 3 steps). The choice is remembered (`pm_login`). A share link for one account shows no switcher.
+- **Strategy naming (v1.5, `js/naming.js`)**: Master Admin only. Unidentified strategies show "Not identified" with a **Name it** button (others a ✎). The dialog lists the EAs on charts (same symbol first, with the magics each already owns) plus a custom name, and *Back to automatic*. A banner counts unidentified strategies and *Show them* sets the status filter "Not identified". Unidentified names elsewhere (positions, trades, curves) read `#magic (not identified)`.
+- **Header**: sticky on desktop (static on phones), account switcher, status chips, range buttons, manual refresh, **Privacy** menu (Master Admin only: hide balances/lots and/or holder name, enforced server-side), Admin, Theme, Log out.
+- **Master Admin modal**: opened via **Admin** button (visible only when `auth.role === "admin"`). Share links have on/off switches for *Balances / lots* and *Holder name*; buttons are disabled while a request is in flight. Card 3 *Offline watchdog* (v1.4): status line, timing, test message, write-only Telegram form, per-account status and mute switch.
 - **Strategies**: search (name / magic / symbol / EA), status filter, sortable columns, sticky name column, CSV export of the filtered rows. **Open positions** and **Closed trades** also export CSV (cells beginning with `= + - @` are prefixed with `'` against spreadsheet formula injection); trades show the latest 400 with a *Show all* toggle.
 - **Resilience**: every request has a 20 s timeout; on failure the last good data stays on screen and a status line says what failed and how old the data is; rendering errors are caught and reported instead of leaving a half-drawn page.
 - **Layout**: KPI grid is 8 / 4 / 2 columns (desktop / laptop / phone), tables scroll horizontally inside their card, no page-level horizontal scroll down to 360 px.
@@ -232,19 +247,18 @@ Header `x-dash-token` accepts **ONLY** the Master Admin key (`share_links` token
 
 ---
 
-## 9. Current deployment state (as of 2026-12-01)
+## 9. Current deployment state (as of 2026-12-01 UTC)
 - **Supabase**:
   - Project **`ea-portfolio-monitor`**, ref **`nliyfpizsvrypakkiart`**, region `ap-south-1`, free tier, status `ACTIVE_HEALTHY`, Postgres `17.12.0.002`.
   - Applied migrations in `supabase_migrations.schema_migrations`: `init`, `enable_pg_cron`, `multi_account_shares`. `20261130000004_retention_fix.sql` was applied manually in the SQL Editor by the owner on 2026-12-01 (so it may not appear in the migration history table).
-  - **Applied 2026-12-01 via Supabase MCP:** `alert_dedupe_net_deposits` (version `20261201161555`, = local file 0005) and `share_show_name` (`20261201161608`, = 0006). Verified: `alerts.dedupe_key` + unique index `alerts_login_dedupe_uidx`, `equity_points.net_dep`, `share_links.show_name boolean not null default false`, new `get_equity` signature (execute: `service_role` only, not `anon`), existing rows intact.
-  - **Deployed 2026-12-01 via Supabase MCP (v1.3 code, `verify_jwt = false`):** `ingest` v3, `dash` v2, `admin` v2. Smoke-tested live: missing/bad tokens return `401` JSON with CORS on all three; `OPTIONS` returns `200`. A real EA push after the deploy (16:22 UTC) was stored with `net_dep` populated, so the new `ingest` accepts live traffic. `equity_points` rows from before the deploy have `net_dep = null`; `dash` and the dashboard fill those from the first known value. Because the remote migration history does not match the local file names, prefer the SQL Editor or the MCP (or `supabase migration repair`) over `supabase db push`.
-- **Vercel** (team `addy-666s-projects`, project `ea-portfolio-monitor`, not connected to Git): dashboard v1.3 in production since 2026-12-01 16:33 UTC as `dpl_HcaVPaMbwuGKGJnS2R6X4rvuEeBW` at https://ea-portfolio-monitor.vercel.app; served files verified byte-identical to `dashboard/` (SHA1). Previous production `dpl_E1SRDWYicoqg6tK3Fqi5WppEHTih` (v1.1) is the rollback candidate. Deploy procedure: CHANGELOG.md *How to deploy*.
-  - **Pending:** copy + compile EA v1.12 in the MT5 terminal; commit v1.1-v1.3 to git.
+  - **Applied 2026-12-01 via Supabase MCP:** `alert_dedupe_net_deposits` (version `20261201161555`, = local file 0005), `share_show_name` (`20261201161608`, = 0006), `offline_watchdog` (`20261201181216`, = 0007), and `strategy_names` (`20261201185322`, = 0008). Because the remote migration history uses MCP version numbers rather than local file names, prefer the SQL Editor or the MCP (or `supabase migration repair`) over `supabase db push`.
+  - **Deployed 2026-12-01 via Supabase MCP (v1.5 code, `verify_jwt = false`):** `ingest` v4 (`19:14 UTC`), `dash` v3 (`19:15 UTC`), `admin` v4 (`19:16 UTC`), all `ACTIVE`. Smoke-tested live: missing/bad tokens return `401` JSON with CORS on all three; `OPTIONS` returns `200`; live dashboard `GET /dash?range=7d` returns `200`.
+- **Vercel** (team `addy-666s-projects`, project `ea-portfolio-monitor`, not connected to Git): dashboard **v1.5** in production since 2026-12-01 19:40 UTC as `dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3` at https://ea-portfolio-monitor.vercel.app (preview `dpl_Bs1ym8QriHbZYf6hhD2F8hVHtAxy`; all 18 `list_deployment_files` SHA1s and all 17 publicly served HTTP assets verified byte-identical to `dashboard/`, plus `x-robots-tag`, `x-content-type-options`, `referrer-policy`, `x-frame-options` security headers). Rollback candidate: `dpl_792p51DRoN3Y2v5zd24HCGUNeVh1` (v1.4). Deploy procedure: CHANGELOG.md *How to deploy*.
   - API base: `https://nliyfpizsvrypakkiart.supabase.co/functions/v1`.
   - `public.config` has `dash_token_sha256` seeded for the Master Admin key (plaintext delivered to owner, not stored in repo).
-  - Data tables (`accounts`, `account_tokens`, `share_links`, `live_state`, `equity_points`, `strategy_points`, `trades`, `alerts`) start empty/clean.
 - **MT5 EA**:
-  - `mt5/PortfolioMonitor.mq5` v1.10 (v1.12 in the repo still needs copying + compiling) installed to `C:\Users\Anubrata R\AppData\Roaming\MetaQuotes\Terminal\D0E8209F77C8CF37AD8BF550E51FF075\MQL5\Experts\PortfolioMonitor.mq5` and compiled with `MetaEditor64.exe` (`0 errors, 0 warnings`), producing `PortfolioMonitor.ex5`.
+  - **v1.12 running** on account `375058340` (5 EAs on charts, no empty names; verified in `watchdog_state` on 2026-12-01).
+  - Repo `mt5/PortfolioMonitor.mq5` is **v1.13** (`#property version "1.13"`, supports dashboard-saved strategy names returned by `ingest` v4); **not copied/compiled in the live MT5 terminal yet** (`C:\Users\Anubrata R\AppData\Roaming\MetaQuotes\Terminal\D0E8209F77C8CF37AD8BF550E51FF075\MQL5\Experts\PortfolioMonitor.mq5` still differs from repo v1.13).
 
 ---
 
@@ -257,16 +271,21 @@ Header `x-dash-token` accepts **ONLY** the Master Admin key (`share_links` token
 | `retention_fix` SQL (`20261130000004_retention_fix.sql`) | Bucketed epoch `row_number()` query logic verified via read-only `SELECT` on live Postgres 17.12; applied manually by the owner in the SQL Editor (2026-12-01). |
 | v1.2 audit fixes (migration 0005, `ingest`, `dash`, EA v1.11, dashboard DD chart) | `ingest` and `dash` handlers exercised under Node (type stripping) with a fake Supabase client: alert dedupe keys and upsert options, `net_dep` storage, `trades_through` (none / broker-time conversion), holder-name stripping for shares, any-currency alert scrubbing, deposit-adjusted returns/DD. EA v1.11 compiled with MetaEditor64 (`0 errors, 0 warnings`). Dashboard DD chart checked in a browser against a Node stand-in API with a $5k withdrawal; `tools/mock_dash_api.py` updated but not run (no Python on the dev machine). **Migration 0005 applied and functions deployed on 2026-12-01.** |
 | v1.3 (migration 0006, `dash`/`admin`/`ingest` hardening, EA v1.12, dashboard) | The real `dash` + `admin` handlers were served under Node with an in-memory fake database and driven from the browser: share link with balances+name hidden, share link showing both, admin privacy mode (`redact=1&hide_name=1`), `redact=0` cannot loosen a share link, share cross-account `403`, share token on `/admin` `401`, admin switch toggling `show_name` then the share view reflecting it, `#share=` hash switch closing the admin modal. Crash paths: a throwing database call returns JSON `500` with CORS (`dash`, `ingest`); share viewers get a generic error, not DB text. Dashboard: search / status filter / CSV exports (incl. formula-injection guard) / *Show all* trades / Privacy menu, desktop 1440 & 1280, phone 375 & 360 (no page-level horizontal scroll), API-down path keeps last data with a status line. EA v1.12 compiled with MetaEditor64 (`0 errors, 0 warnings`); the new start-up/rollover guards have **not** been exercised in a live terminal. **Migrations 0005/0006 applied and verified on live Postgres; `ingest`/`dash`/`admin` deployed and smoke-tested live (2026-12-01). Dashboard v1.3 published to Vercel production 2026-12-01.** |
+| v1.4 offline watchdog (migration 0007, `admin` v3, Admin card) | `admin` watchdog actions tested under Node with a fake client (validation, auth, RPC args, token never echoed). Admin card driven in a browser against the real `admin` code + in-memory DB (incl. 375 px). SQL tested **on live Postgres** inside a rolled-back transaction with a fake account (online, offline, no duplicate, reminder, back online, muted, retired: all as designed); grants checked; cron runs succeed. **A real Telegram delivery has not been verified yet** (needs the owner's bot token). |
+| v1.5 strategy naming + account switcher (migration 0008, `ingest` v4, `dash` v3, `admin` v4, dashboard, EA v1.13) | Unit & browser harness against real backend/frontend passed before deploy; live migration `0008` (`strategy_names`) + RLS + security advisor verified on Postgres; `ingest` v4, `dash` v3, `admin` v4 live `OPTIONS` 200 / `401` CORS smoke-tested; Vercel preview `dpl_Bs1ym8QriHbZYf6hhD2F8hVHtAxy` + prod `dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3` verified byte-identical to `dashboard/`, and live browser load verified (`#acctSw`, 9-strategy naming banner, `GET /dash?range=7d` 200, 0 console/network errors). EA v1.13 compiled cleanly in MetaEditor64 locally, not yet compiled/run in live terminal. |
 | Local tooling (`scripts/new-tokens.sh`, `tools/mock_postgrest.py`) | `bash -n` and execution tested (including single-quote escaping); `py_compile` and HTTP `GET`/`POST`/`PATCH` tested against `mock_postgrest.py`. |
 
 ---
 
 ## 11. Known limitations and open items
-- **Copy + compile EA v1.12** in the MT5 terminal (backend v1.3 and dashboard v1.3 are deployed). **Commit v1.1-v1.3 to git** (nothing since `68d9272` is committed).
+- **Copy + compile EA v1.13** (`mt5/PortfolioMonitor.mq5`) in each MT5 terminal and reload it on a chart (`v1.12` is live on account `375058340`; backend v1.5 and dashboard v1.5 are live). Until v1.13 runs, dashboard-saved names show on the dashboard immediately (including past trades and share links) but not yet in Telegram or the terminal chart panel.
+- **Name the 9 `XAUUSD.vx` strategies** on `#375058340` using **Name it** in the live dashboard, picking the EA from the list rather than typing a mismatched custom name.
+- **Git merge**: `release/v1.3` has v1.1-v1.5 committed (not merged into `main`, no git remote).
+- **Offline watchdog Telegram setup**: migration `0007`, `admin` v4, dashboard `dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3`, and cron `pm-watchdog` are live (`telegram_configured: false`). **Owner still has to** save the Telegram bot token + chat id in Admin > Offline watchdog and press *Send test message*; until then outages only reach the dashboard alerts. See CHANGELOG [v1.4].
 - `delete_account` deletes table by table (not one transaction). A failure part-way returns the failing table name; running the delete again finishes it. An EA still pushing within the 15 s token cache can recreate a fresh account row; disable its token first if that matters.
 - **EA live runtime verification pending:** attach `PortfolioMonitor` to one spare chart in MT5, whitelist `https://api.telegram.org` and `https://nliyfpizsvrypakkiart.supabase.co` in WebRequest settings, create a per-account ingest token in the dashboard Admin panel, and paste it into `InpDashToken`.
 - Best/worst float, MAE/MFE and float-inclusive DD exist only from the moment the monitor first runs.
-- Name inference fails only when two different EAs trade the same symbol with unrelated magics and no name in the comment; use `InpNameOverrides`.
+- Name inference fails only when two different EAs trade the same symbol with unrelated magics and no name in the comment; name them in the dashboard (**Name it** in the Strategies table, v1.5) or with `InpNameOverrides`.
 - EAs running in a *different* terminal on the same account are counted in all statistics but show as Orphan/Stopped, because the chart scan is per-terminal.
 - Strategy DD % is relative to the current balance, not to a per-strategy allocation.
 

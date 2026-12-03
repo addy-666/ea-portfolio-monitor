@@ -12,6 +12,8 @@ function logout(msg) {
   S.busy = false;
   reqSeq++;
   closeAdmin();
+  closeNameModal();
+  $("acctSw").open = false;
   if (S.shareMode) {
     S.shareMode = false;
     if (!msg) {
@@ -51,13 +53,14 @@ $("kGo").onclick = async () => {
 };
 $("kKey").addEventListener("keydown", e => { if (e.key === "Enter") $("kGo").click(); });
 $("ranges").onclick = e => { const r = e.target.dataset.r; if (!r) return; S.range = r; store.set(LS.range, r); setRangeButtons(); load(true); };
-$("acct").onchange = e => { S.login = e.target.value; if (!S.shareMode) store.set(LS.login, S.login); S.sel = null; colorMap = new Map(); load(true); };
 $("logoutBtn").onclick = () => logout("");
 $("themeBtn").onclick = () => {
   const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   const nxt = cur === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = nxt; store.set(LS.theme, nxt); if (S.data) render();
 };
 $("stratTbl").onclick = e => {
+  const nb = e.target.closest("[data-name-magic]");
+  if (nb) { openNameModal(Number(nb.dataset.nameMagic)); return; }   // rename button, not a row selection
   const th = e.target.closest("th");
   if (th && th.dataset.k) { S.sort = { k: th.dataset.k, d: S.sort.k === th.dataset.k ? -S.sort.d : (th.classList.contains("l") ? 1 : -1) }; renderStrategies(Boolean(S.data?.auth?.hide_balances)); return; }
   const tr = e.target.closest("tr[data-m]");
@@ -74,12 +77,23 @@ $("stratCsv").onclick = exportStrategies;
 $("posCsv").onclick = exportPositions;
 $("trCsv").onclick = exportTrades;
 $("trMore").onclick = () => { S.showAllTrades = !S.showAllTrades; if (S.data) renderTrades(Boolean(S.data.auth?.hide_balances)); };
-// close the privacy menu when clicking elsewhere
-document.addEventListener("click", e => { const m = $("privMenu"); if (m.open && !m.contains(e.target)) m.open = false; });
+// close the privacy menu / account switcher when clicking elsewhere
+document.addEventListener("click", e => {
+  for (const id of ["privMenu", "acctSw"]) { const m = $(id); if (m.open && !m.contains(e.target)) m.open = false; }
+});
+$("banners").addEventListener("click", e => {
+  if (!e.target.closest("#showUnk")) return;
+  S.filter.status = "unidentified"; $("stratStatus").value = "unidentified";
+  S.filter.q = ""; $("stratQ").value = "";
+  renderStrategies(Boolean(S.data?.auth?.hide_balances));
+  $("stratTbl").closest(".card").scrollIntoView({ behavior: "smooth", block: "start" });
+});
 
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
+  if (!$("nameModal").classList.contains("hide")) { closeNameModal(); return; }
   if (!$("adminModal").classList.contains("hide")) closeAdmin();
+  if ($("acctSw").open) { $("acctSw").open = false; $("acctBtn").focus(); }
   $("privMenu").open = false;
 });
 window.addEventListener("hashchange", () => {

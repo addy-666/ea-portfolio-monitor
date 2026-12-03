@@ -63,14 +63,45 @@ $("createShrBtn").onclick = async () => {
   finally { btn.disabled = false; }
 };
 
+// Offline watchdog: timing, Telegram credentials, test message
+async function wdRun(btnId, fn) {
+  showAdminErr("");
+  const btn = $(btnId);
+  btn.disabled = true;
+  try { await fn(); await refreshAdmin(); }
+  catch (e) { showAdminErr(e.message); }
+  finally { btn.disabled = false; }
+}
+$("wdSaveBtn").onclick = () => wdRun("wdSaveBtn", async () => {
+  const off = Number($("wdOff").value), rem = Number($("wdRem").value);
+  if (!Number.isInteger(off) || off < 3 || off > 1440) throw new Error("Alert after: enter 3 to 1440 minutes.");
+  if (!Number.isInteger(rem) || (rem !== 0 && (rem < 15 || rem > 10080))) throw new Error("Remind every: enter 0 (off) or 15 to 10080 minutes.");
+  await adminApi("POST", { action: "set_watchdog", offline_min: off, remind_min: rem });
+  showSecretBox(`Watchdog timing saved: alert after ${off} min, ${rem ? "remind every " + rem + " min" : "no reminders"}.`);
+});
+$("wdTgBtn").onclick = () => wdRun("wdTgBtn", async () => {
+  const bot_token = $("wdTok").value.trim(), chat_id = $("wdChat").value.trim();
+  if (!bot_token || !chat_id) throw new Error("Enter both the bot token and the chat id.");
+  await adminApi("POST", { action: "set_telegram", bot_token, chat_id });
+  $("wdTok").value = ""; $("wdChat").value = "";
+  showSecretBox("Telegram saved (encrypted in Supabase Vault). Use <strong>Send test message</strong> to check it.");
+});
+$("wdTestBtn").onclick = () => wdRun("wdTestBtn", async () => {
+  await adminApi("POST", { action: "watchdog_test" });
+  showSecretBox("Test message queued - check Telegram. The delivery result appears above in a few seconds.");
+  setTimeout(() => { if (!$("adminModal").classList.contains("hide")) refreshAdmin(); }, 5000);
+});
+
 $("adminModal").addEventListener("click", async e => {
-  const btn = e.target.closest("button[data-tok-toggle],button[data-tok-del],button[data-shr-set],button[data-shr-en],button[data-shr-del],button[data-acct-save],button[data-acct-del]");
+  const btn = e.target.closest("button[data-tok-toggle],button[data-tok-del],button[data-shr-set],button[data-shr-en],button[data-shr-del],button[data-acct-save],button[data-acct-del],button[data-wd-watch]");
   if (!btn || btn.disabled) return;
   showAdminErr("");
   btn.disabled = true;   // no double submits while the request is in flight
   try {
     if (btn.dataset.shrSet === "show_balances" || btn.dataset.shrSet === "show_name") {
       await adminApi("POST", { action: "update_share_link", id: btn.dataset.id, [btn.dataset.shrSet]: btn.dataset.v === "1" });
+    } else if (btn.dataset.wdWatch) {
+      await adminApi("POST", { action: "set_account_watch", login: Number(btn.dataset.wdWatch), watch: btn.dataset.v === "1" });
     } else if (btn.dataset.tokToggle) {
       await adminApi("POST", { action: "toggle_ingest_token", id: btn.dataset.tokToggle, enabled: btn.dataset.en === "1" });
     } else if (btn.dataset.tokDel) {

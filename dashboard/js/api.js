@@ -75,7 +75,9 @@ async function load(force, retried = false) {
       setStatus("Display error: " + e.message + " - showing what could be drawn", true);
       return;
     }
-    setStatus("");
+    // a one-off confirmation (e.g. after naming a strategy) shows once, then clears with the next refresh
+    setStatus(S.flash || "");
+    S.flash = "";
   } catch (e) {
     if (e.name === "AbortError" || seq !== reqSeq) return;
     if (e.auth) { logout(e.message); return; }

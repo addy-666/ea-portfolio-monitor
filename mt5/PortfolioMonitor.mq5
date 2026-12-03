@@ -17,7 +17,7 @@
 //|     https://nliyfpizsvrypakkiart.supabase.co                     |
 //+------------------------------------------------------------------+
 #property copyright   "EA Portfolio Monitor"
-#property version     "1.12"
+#property version     "1.13"
 #property description "Attach to ONE chart. Auto-discovers every EA on this account,"
 #property description "tracks performance, sends Telegram reports/alerts and feeds the web dashboard."
 
@@ -48,7 +48,7 @@ input double InpMarginLvlPct   = 300;    // Margin level alert below %, (0 = off
 input int    InpCooldownMin    = 60;     // Repeat the same alert at most every N minutes
 
 input group "=== Discovery ==="
-input string InpNameOverrides  = "";     // Optional fixed names, e.g. 9999=ESCOBAR,2001=Satori
+input string InpNameOverrides  = "";     // Optional fixed names, e.g. 9999=ESCOBAR,2001=Satori (names set in the dashboard win)
 input int    InpHideIdleDays   = 30;     // Hide stopped strategies idle > N days from Telegram
 
 input group "=== Chart panel ==="
@@ -109,6 +109,9 @@ SStrat               g_S[];
 int                  g_nS = 0;
 CHashMap<long,int>   g_sIdx;
 CHashMap<long,string> g_ovr;
+CHashMap<long,string> g_dashNames;        // names chosen in the dashboard (sent back by ingest)
+string               g_dashNamesRaw = "";
+bool                 g_dashKnown = false;   // the backend has answered with its name list at least once
 
 // deals (time ordered) : strategy index, -1 = account-level fee/charge
 datetime g_dTime[]; double g_dNet[]; int g_dS[]; int g_nd = 0;
@@ -318,6 +321,46 @@ long JGetLong(const string js, const string k, long def)
    if(e == p) return def;
    return StringToInteger(StringSubstr(js, p, e - p));
 }
+int HexVal(ushort c)
+{
+   if(c >= '0' && c <= '9') return c - '0';
+   if(c >= 'a' && c <= 'f') return c - 'a' + 10;
+   if(c >= 'A' && c <= 'F') return c - 'A' + 10;
+   return -1;
+}
+// Reads a string field from a flat JSON response (handles \" \\ \/ \n \r \t \uXXXX). False if missing.
+bool JGetStr(const string js, const string k, string &out)
+{
+   out = "";
+   int p = StringFind(js, "\"" + k + "\":\"");
+   if(p < 0) return false;
+   p += StringLen(k) + 4;
+   int n = StringLen(js);
+   while(p < n)
+   {
+      ushort c = StringGetCharacter(js, p);
+      if(c == '"') return true;
+      if(c == '\\' && p + 1 < n)
+      {
+         ushort x = StringGetCharacter(js, p + 1);
+         p += 2;
+         if(x == 'n')      out += "\n";
+         else if(x == 't') out += "\t";
+         else if(x == 'r') out += "\r";
+         else if(x == 'u' && p + 4 <= n)
+         {
+            int v = 0; bool ok = true;
+            for(int i = 0; i < 4; i++) { int h = HexVal(StringGetCharacter(js, p + i)); if(h < 0) { ok = false; break; } v = v * 16 + h; }
+            if(ok) { out += ShortToString((ushort)v); p += 4; }
+         }
+         else out += ShortToString(x);   // \" \\ \/ and anything else literally
+         continue;
+      }
+      out += ShortToString(c);
+      p++;
+   }
+   return false;   // unterminated string
+}
 
 //==================================================================== STRATEGY REGISTRY
 void Notify(string level, string key, string text, int cooldownMin);
@@ -384,6 +427,31 @@ void ParseOverrides()
       if(k == "" || v == "") continue;
       g_ovr.Add(StringToInteger(k), v);
    }
+}
+
+// Names chosen in the dashboard, as sent by ingest: one "magic<TAB>name" per line.
+void LinkStrategies();
+void UpdateStatus(int s);
+void ApplyDashNames(const string raw)
+{
+   bool first = !g_dashKnown;
+   g_dashKnown = true;
+   if(!first && raw == g_dashNamesRaw) return;   // unchanged (the usual case: every upload returns the list)
+   g_dashNamesRaw = raw;
+   g_dashNames.Clear();
+   string lines[];
+   int n = StringSplit(raw, '\n', lines);
+   for(int i = 0; i < n; i++)
+   {
+      int t = StringFind(lines[i], "\t");
+      if(t <= 0) continue;
+      long m = StringToInteger(StringSubstr(lines[i], 0, t));
+      string v = StringSubstr(lines[i], t + 1);
+      StringTrimLeft(v); StringTrimRight(v);
+      if(m > 0 && v != "") g_dashNames.Add(m, v);
+   }
+   LinkStrategies();
+   for(int s = 0; s < g_nS; s++) UpdateStatus(s);
 }
 
 //==================================================================== DATABASE
@@ -830,9 +898,21 @@ void LinkStrategies()
          if(g_aName[a] != "" && StringFind(g_S[s].symbols, ";" + g_aSym[a] + ";") >= 0 && !InList(cand, nc, g_aName[a]))
          { ArrayResize(cand, nc + 1); cand[nc++] = g_aName[a]; }
 
+      // Priority: name set in the dashboard > InpNameOverrides > automatic detection
       string ov;
-      if(g_ovr.TryGetValue(m, ov)) { g_S[s].name = ov; g_S[s].link = "config"; g_S[s].cands = ""; }
-      else if(g_S[s].link == "" || g_S[s].link == "?")
+      bool fixedName = false;
+      if(g_dashNames.TryGetValue(m, ov))
+      {
+         if(g_initDone && (g_S[s].name != ov || g_S[s].link != "dash"))
+            Notify("info", "", "Magic #" + IntegerToString(m) + " (" + SymList(s) + ") named \"" + ov + "\" from the dashboard", 0);
+         g_S[s].name = ov; g_S[s].link = "dash"; g_S[s].cands = ""; fixedName = true;
+      }
+      else if(g_ovr.TryGetValue(m, ov)) { g_S[s].name = ov; g_S[s].link = "config"; g_S[s].cands = ""; fixedName = true; }
+      // a fixed name that has been removed since: detect again (dashboard names only once the backend has answered,
+      // so a restart without network keeps the last names instead of flapping)
+      else if(g_S[s].link == "config" || (g_S[s].link == "dash" && g_dashKnown)) { g_S[s].name = ""; g_S[s].link = ""; }
+
+      if(!fixedName && (g_S[s].link == "" || g_S[s].link == "?"))
       {
          string pick = "", how = "";
          if(nc == 1) { pick = cand[0]; how = "symbol"; }
@@ -1549,7 +1629,11 @@ void Push()
       // The backend reports the newest trade it holds. If that is well behind our cursor, its history
       // was wiped (account deleted in Admin) or this is a new backend: re-send from there.
       // The 6 h margin absorbs broker DST offset changes.
-      long thru = JGetLong(CharArrayToString(res, 0, WHOLE_ARRAY, CP_UTF8), "trades_through", -1);
+      string resp = CharArrayToString(res, 0, WHOLE_ARRAY, CP_UTF8);
+      // strategy names chosen in the dashboard (absent on older backends: keep what we have)
+      string dn;
+      if(JGetStr(resp, "names", dn)) ApplyDashNames(dn);
+      long thru = JGetLong(resp, "trades_through", -1);
       if(thru >= 0 && thru + 6 * 3600 < (long)g_tradeCursor)
       {
          PrintFormat("PortfolioMonitor: dashboard holds trades only up to %s - re-sending trade history from there",

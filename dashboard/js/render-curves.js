@@ -8,7 +8,7 @@ function renderCurves(hide) {
     if (!by.has(m)) by.set(m, []);
     by.get(m).push([new Date(r.ts).getTime(), val, r.eq_min]);
   });
-  const names = new Map((L.strategies || []).map(s => [Number(s.magic), s.name]));
+  const names = new Map((L.strategies || []).map(s => [Number(s.magic), stratLabel(s.name, s.magic)]));
   const multi = [...by.keys()].filter(m => by.get(m).length > 1);
   let mags;
   if (S.sel != null) mags = by.has(S.sel) ? [S.sel] : [];
