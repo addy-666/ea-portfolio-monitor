@@ -31,16 +31,29 @@ async function sha256(s: string): Promise<string> {
   return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-let adminHashCache: { v: string; t: number } | null = null;
+let adminHashCache: { v: string; t: number; rf?: number } | null = null;
+async function getAdminHash(force = false): Promise<{ hash: string | null; err?: string; cached: boolean }> {
+  const now = Date.now();
+  if (!force && adminHashCache && now - adminHashCache.t < 15_000) return { hash: adminHashCache.v, cached: true };
+  const { data, error } = await sb.from("config").select("value").eq("key", "dash_token_sha256").maybeSingle();
+  if (error) return { hash: null, err: error.message, cached: false };
+  if (!data?.value) return { hash: null, cached: false };
+  adminHashCache = { v: data.value, t: now, rf: adminHashCache?.rf ?? 0 };
+  return { hash: data.value, cached: false };
+}
 async function isMasterAdmin(tok: string): Promise<{ ok: boolean; err?: string }> {
   if (!tok) return { ok: false };
-  if (!adminHashCache || Date.now() - adminHashCache.t >= 15_000) {
-    const { data, error } = await sb.from("config").select("value").eq("key", "dash_token_sha256").maybeSingle();
-    if (error) return { ok: false, err: error.message };
-    if (!data?.value) return { ok: false };
-    adminHashCache = { v: data.value, t: Date.now() };
+  const tokHash = await sha256(tok);
+  let res = await getAdminHash();
+  if (res.err) return { ok: false, err: res.err };
+  if (res.hash && tokHash === res.hash) return { ok: true };
+  if (res.cached && !tok.startsWith("pm_shr_") && (!adminHashCache?.rf || Date.now() - adminHashCache.rf >= 2_000)) {
+    if (adminHashCache) adminHashCache.rf = Date.now();
+    res = await getAdminHash(true);
+    if (res.err) return { ok: false, err: res.err };
+    if (res.hash && tokHash === res.hash) return { ok: true };
   }
-  return { ok: (await sha256(tok)) === adminHashCache.v };
+  return { ok: false };
 }
 
 function parseLogin(v: unknown): number | null {
@@ -352,6 +365,41 @@ async function handle(req: Request): Promise<Response> {
     if (error) return json({ error: error.message }, 500);
     if (data === null || data === undefined) return json({ error: "Telegram is not set up yet - save a bot token and chat id first" }, 400);
     return json({ ok: true, request_id: data });
+  }
+
+  if (action === "change_admin_key") {
+    const cur = String(body.current_key ?? "").trim();
+    if (!cur || cur !== tok) {
+      return json({ error: "Current key / password does not match." }, 400);
+    }
+    const generate = body.generate === true;
+    let nextKey: string;
+    if (generate) {
+      nextKey = randomToken("pm_dash_", 32);
+    } else {
+      const rawNext = String(body.new_key ?? "");
+      if (/[\u0000-\u001f\u007f]/.test(rawNext)) {
+        return json({ error: "New key / password cannot contain control characters." }, 400);
+      }
+      nextKey = rawNext.trim();
+      if (nextKey.length < 10 || nextKey.length > 128) {
+        return json({ error: "New key / password must be 10-128 characters." }, 400);
+      }
+      if (nextKey.startsWith("pm_ing_") || nextKey.startsWith("pm_shr_")) {
+        return json({ error: "Reserved prefixes pm_ing_ and pm_shr_ cannot be used here." }, 400);
+      }
+      if (nextKey === cur) {
+        return json({ error: "New key / password must be different from the current key." }, 400);
+      }
+    }
+    const nextHash = await sha256(nextKey);
+    const { error } = await sb.from("config").upsert({ key: "dash_token_sha256", value: nextHash }, { onConflict: "key" });
+    if (error) {
+      console.error("change_admin_key failed:", error.message);
+      return json({ error: "could not update Master Admin key" }, 500);
+    }
+    adminHashCache = { v: nextHash, t: Date.now(), rf: Date.now() };
+    return json(generate ? { ok: true, generated: true, token: nextKey } : { ok: true, generated: false });
   }
 
   return json({ error: "unknown action" }, 400);

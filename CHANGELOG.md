@@ -24,17 +24,30 @@ Every change to this project is recorded here, newest first. Read this together 
 | EA `mt5/PortfolioMonitor.mq5` | v1.13 (compiles, 0 errors / 0 warnings) | **Compiled by owner on live terminal** (checked 2026-12-03T20:53 UTC: account `35911237` online with 6 EAs on `XAUUSD.sc` and no empty names; 13 of 20 strategies unidentified, 0 saved `strategy_names` rows). Local `D0E8209F...\MQL5\Experts\` still holds the 2026-12-01 copy if that PC terminal is also used. |
 | Migrations | 0001-0009 | **0001-0009 applied** (see deployment log; 0002 superseded by 0004) |
 | `ingest` edge function | v1.5 code (returns `names`) | deploy **v4** (v1.5 code, 2026-12-01 19:14 UTC) |
-| `dash` edge function | v1.6 code (names, summaries, `get_streaks` RPC) | deploy **v4** (v1.6 code, 2026-12-03 21:23 UTC) |
-| `admin` edge function | v1.5 code (`set_strategy_name`) | deploy **v4** (v1.5 code, 2026-12-01 19:16 UTC) |
-| Dashboard `dashboard/` | v1.6 (max DD figure + %, win/loss streaks KPI) | Vercel production `dpl_6Ht6ELWXGbnA9rcj4UASw1AfTMhb` = **v1.6** (2026-12-03 21:26 UTC) at `ea-portfolio-monitor.vercel.app`. Rollback candidate: `dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3` (v1.5). |
+| `dash` edge function | v1.7 code (`adminHashCache` rotation refresh, `get_streaks`) | deploy **v5** (v1.7 code, 2026-12-03 21:33 UTC) |
+| `admin` edge function | v1.7 code (`change_admin_key`, cache refresh) | deploy **v5** (v1.7 code, 2026-12-03 21:34 UTC) |
+| Dashboard `dashboard/` | v1.7 (login redesign, URL collapsed, key rotation, tabbed Admin, column presets, UI polish) | Vercel production `dpl_GTARWAwvgzs1r1T1dTw4RpMWHdha` = **v1.7** (2026-12-03 21:37 UTC) at `ea-portfolio-monitor.vercel.app`. Rollback candidate: `dpl_6Ht6ELWXGbnA9rcj4UASw1AfTMhb` (v1.6). |
 | Offline watchdog | `pm-watchdog` cron job in 0007 | **running** every 2 min (`last_run` 2026-12-03T20:52 UTC); account `35911237` recorded online (`watch: true`). **Telegram not set up yet** (`telegram_configured: false`): the owner must save the bot token + chat id in Admin > Offline watchdog and send a test message. Until then outages only appear in the dashboard alerts. |
-| Git | branch `main` (v1.0-v1.6) | v1.0-v1.6 on `main` (no git remote) |
+| Git | branch `main` (v1.0-v1.7) | v1.0-v1.7 on `main` (no git remote) |
 
 ---
 
 ## [Unreleased]
 
 *(nothing pending deploy)*
+
+---
+
+## [v1.7] - 2026-12-03 UTC - login redesign, in-app password change, tabbed Admin, and strategy presets
+
+### Changed
+- **`admin` v5** (**deployed 2026-12-03 21:34 UTC**): added action `change_admin_key` (requires matching `current_key`, allows custom 10-128 char password without control chars/reserved prefixes or server-generated `pm_dash_...` key, updates `config.dash_token_sha256` and refreshes `adminHashCache`), plus cache bypass on non-share mismatch.
+- **`dash` v5** (**deployed 2026-12-03 21:33 UTC**): `getAdminHash(true)` bypasses the 15 s warm cache (throttled to once every 2 s) on unrecognized non-share tokens so rotating the Master Admin password takes effect immediately without a 401 logout glitch.
+- **Dashboard** (`dashboard/index.html`, `styles.css`, `js/state.js`, `js/app.js`, `js/admin.js`, `js/admin-actions.js`, `js/accounts.js`, `js/render-tables.js`):
+  - **Login redesign:** Centered card with brand mark, **Show/Hide** password toggle (`#kEye`), Caps Lock hint (`#kCaps`), loading state on submit, **API base URL** collapsed under *Connection settings* (`#kAdv`), and default URL no longer permanently cached in `localStorage.pm_api` when matching `PM_CONFIG.apiBase`.
+  - **Master Admin modal tabs & password UI:** Split into 4 tabs (`1. Ingest Tokens`, `2. Share Links`, `3. Offline Watchdog`, `4. Accounts & Password`); *+ Add an MT5 account* targets tab 1; new *Master Admin password / key* card rotates custom or generated keys seamlessly on the active browser.
+  - **Strategy table column presets (`#stratCols`):** Quick toggle between `Overview` (12 core columns), `Risk & Stats`, and `All` (26/19 columns) persisted in `pm_strat_cols`.
+  - **Visual polish:** Refined light/dark surface contrast, subtle shadows/focus rings, semantic banner tints, and mobile tabs/segmented-button responsiveness.
 
 ---
 
@@ -277,6 +290,11 @@ nothing said so. The dashboard only showed "Stale" to someone already looking at
 | 2026-12-03 21:23 | `dash` v4 (v1.6 code) | Supabase | `verify_jwt = false`, `ACTIVE`; `OPTIONS` 200 + `Access-Control-Allow-Origin: *`, `401` on invalid token |
 | 2026-12-03 21:24 | Dashboard v1.6 preview | Vercel `dpl_98KJAoVbeyVPAhRQarVSBHgCKHEN` | superseded before production (missing trailing LF in 2 edited files) |
 | 2026-12-03 21:26 | Dashboard v1.6 production | Vercel `dpl_6Ht6ELWXGbnA9rcj4UASw1AfTMhb` at ea-portfolio-monitor.vercel.app | all 18 file SHA1s in `list_deployment_files` match local LF SHA1s; HTTP `/`, `/config.js`, `/styles.css`, `/js/render-overview.js` verified `200` SHA1-identical with security headers. Rollback candidate: `dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3` (v1.5) |
+
+| 2026-12-03 21:33 | `dash` v5 (v1.7 code) | Supabase | `verify_jwt = false`, `ACTIVE`; `OPTIONS` 200 + CORS, `401` on invalid token |
+| 2026-12-03 21:34 | `admin` v5 (v1.7 code) | Supabase | `verify_jwt = false`, `ACTIVE`; `OPTIONS` 200 + CORS, `401` on invalid token |
+| 2026-12-03 21:34 | Dashboard v1.7 preview | Vercel `dpl_wZN8U8SkvDJ1xMA7eXnVDNx3RU4v` | all 18 file SHA1s in `list_deployment_files` match local LF SHA1s |
+| 2026-12-03 21:37 | Dashboard v1.7 production | Vercel `dpl_GTARWAwvgzs1r1T1dTw4RpMWHdha` at ea-portfolio-monitor.vercel.app | all 18 `list_deployment_files` SHA1s and all 18 served HTTP assets verified `200` SHA1-identical with security headers; browser verified login UI (desktop & 375 px phone, 0 console errors). Rollback candidate: `dpl_6Ht6ELWXGbnA9rcj4UASw1AfTMhb` (v1.6) |
 
 ### How to deploy (as done above)
 - **Migrations**: Supabase MCP `apply_migration` or the SQL Editor. Avoid `supabase db push`: the remote

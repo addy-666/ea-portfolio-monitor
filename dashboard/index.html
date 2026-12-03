@@ -10,15 +10,44 @@
 </head>
 <body>
 
-<div id="login" class="login hide">
-  <h1>EA Portfolio Monitor</h1>
-  <div class="muted small">Enter your Master Admin key or a read-only share key. Stored only in this browser.</div>
-  <label for="kApi">API base URL</label>
-  <input id="kApi" autocomplete="off" spellcheck="false">
-  <label for="kKey">Access key</label>
-  <input id="kKey" type="password" autocomplete="current-password">
-  <button class="btn" id="kGo">Open dashboard</button>
-  <div class="err" id="kErr"></div>
+<div id="login" class="login-wrap hide">
+  <form class="login" id="loginForm" novalidate>
+    <div class="login-brand">
+      <div class="login-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/>
+        </svg>
+      </div>
+      <div>
+        <h1>EA Portfolio Monitor</h1>
+        <div class="muted small">Live MT5 strategy performance &amp; drawdown monitor</div>
+      </div>
+    </div>
+
+    <label for="kKey">Access key or password</label>
+    <div class="pw-row">
+      <input id="kKey" type="password" autocomplete="current-password" placeholder="Enter Master Admin key or share key">
+      <button type="button" class="btn sm pw-eye" id="kEye" aria-label="Show password" aria-pressed="false">Show</button>
+    </div>
+    <div class="login-hint hide" id="kCaps">Caps Lock is on</div>
+
+    <button type="submit" class="btn pri login-go" id="kGo">Open dashboard</button>
+    <div class="err" id="kErr" role="alert"></div>
+
+    <details class="login-adv" id="kAdv">
+      <summary>Connection settings <span class="muted small" id="kApiHint"></span></summary>
+      <div class="login-adv-body">
+        <label for="kApi">API base URL</label>
+        <div class="pw-row">
+          <input id="kApi" type="url" autocomplete="off" spellcheck="false" placeholder="https://.../functions/v1">
+          <button type="button" class="btn sm hide" id="kApiReset" title="Restore configured server URL">Reset</button>
+        </div>
+        <div class="muted small">Server URL is pre-configured. Only edit if pointing to another backend.</div>
+      </div>
+    </details>
+
+    <div class="login-foot muted small">Keys stay only in this browser. Read-only viewers can open a <span class="mono">#share=</span> URL directly.</div>
+  </form>
 </div>
 
 <div id="app" class="wrap hide">
@@ -103,6 +132,9 @@
         <div class="sub" id="stratSub">Live figures from the monitor. Range columns use closed trades in the selected range. Click a row for details.</div>
       </div>
       <div class="tools">
+        <div class="seg" id="stratCols" role="group" aria-label="Columns">
+          <button type="button" data-cols="overview">Overview</button><button type="button" data-cols="risk">Risk &amp; Stats</button><button type="button" data-cols="all">All</button>
+        </div>
         <input type="search" id="stratQ" placeholder="Search name, magic, symbol" aria-label="Search strategies">
         <select id="stratStatus" aria-label="Filter by status">
           <option value="all">All statuses</option>
@@ -165,7 +197,14 @@
     <div id="adminErr" class="banner hide"></div>
     <div id="adminSecretBox" class="secret-box hide"></div>
 
-    <div class="card">
+    <div class="tabs" id="adminTabs" role="tablist" aria-label="Admin sections">
+      <button type="button" class="tab" role="tab" data-adm-tab="tokens" aria-selected="true">1. Ingest Tokens</button>
+      <button type="button" class="tab" role="tab" data-adm-tab="shares" aria-selected="false">2. Share Links</button>
+      <button type="button" class="tab" role="tab" data-adm-tab="watchdog" aria-selected="false">3. Offline Watchdog</button>
+      <button type="button" class="tab" role="tab" data-adm-tab="accounts" aria-selected="false">4. Accounts &amp; Password</button>
+    </div>
+
+    <div class="card" data-adm-panel="tokens" style="margin-bottom:0">
       <h2>1. Per-account MT5 ingest tokens</h2>
       <div class="sub">Each MT5 account gets its own isolated <span class="mono">x-ingest-token</span>. Account A's token cannot push data for Account B.</div>
       <div class="rowf">
@@ -176,7 +215,7 @@
       <div class="tw" id="adminTokensTbl"></div>
     </div>
 
-    <div class="card">
+    <div class="card hide" data-adm-panel="shares" style="margin-bottom:0">
       <h2>2. Read-only share links</h2>
       <div class="sub">Share 1 or multiple accounts with clients or friends. Balance, equity, and lot visibility is enforced server-side.</div>
       <div class="rowf">
@@ -199,7 +238,7 @@
       <div class="tw" id="adminSharesTbl"></div>
     </div>
 
-    <div class="card">
+    <div class="card hide" data-adm-panel="watchdog" style="margin-bottom:0">
       <h2>3. Offline watchdog</h2>
       <div class="sub">Runs on Supabase every 2 minutes, independent of the VPS. If an account stops uploading, it sends a Telegram alert, reminders while it stays down, and a message when it is back.</div>
       <div id="wdState" class="wd-state"></div>
@@ -221,10 +260,22 @@
       <div class="tw" id="wdTbl"></div>
     </div>
 
-    <div class="card" style="margin-bottom:0">
-      <h2>4. Accounts</h2>
-      <div class="sub">Set friendly labels for your accounts (does not affect MT5 ingest).</div>
-      <div class="tw" id="adminAcctsTbl"></div>
+    <div class="hide" data-adm-panel="accounts">
+      <div class="card">
+        <h2>4. Accounts</h2>
+        <div class="sub">Set friendly labels for your accounts (does not affect MT5 ingest).</div>
+        <div class="tw" id="adminAcctsTbl"></div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <h2>Master Admin password / key</h2>
+        <div class="sub">Change the login password or key for this dashboard. MT5 EA ingest tokens and read-only share links continue working unchanged.</div>
+        <div class="rowf">
+          <label>Current key / password<input id="admCurKey" type="password" autocomplete="current-password" placeholder="Enter current key"></label>
+          <label>New password / key (10+ chars)<input id="admNewKey" type="password" autocomplete="new-password" placeholder="Custom password (or auto-generate)"></label>
+          <button type="button" class="btn pri" id="admChangeKeyBtn">Update password</button>
+          <button type="button" class="btn" id="admGenKeyBtn">Generate random key</button>
+        </div>
+      </div>
     </div>
   </div>
 </div>

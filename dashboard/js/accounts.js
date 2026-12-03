@@ -100,7 +100,7 @@ $("acctQ").addEventListener("input", renderAccountList);
 $("acctFoot").addEventListener("click", async e => {
   if (!e.target.closest("#acctAdd")) return;
   $("acctSw").open = false;
-  await openAdmin();
+  await openAdmin("tokens");
   showSecretBox(
     "<strong>Add an MT5 account</strong><ol class=\"steps\">" +
     "<li>Enter the account's MT5 login below and press <b>Create ingest token</b>.</li>" +

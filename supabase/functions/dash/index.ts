@@ -16,14 +16,17 @@ const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
   auth: { persistSession: false },
 });
 
-let adminHashCache: { v: string; t: number } | null = null;
-async function getAdminHash(): Promise<{ hash: string | null; err: string | null }> {
-  if (adminHashCache && Date.now() - adminHashCache.t < 15_000) return { hash: adminHashCache.v, err: null };
+let adminHashCache: { v: string; t: number; rf?: number } | null = null;
+async function getAdminHash(force = false): Promise<{ hash: string | null; err: string | null; cached: boolean }> {
+  const now = Date.now();
+  if (!force && adminHashCache && now - adminHashCache.t < 15_000) {
+    return { hash: adminHashCache.v, err: null, cached: true };
+  }
   const { data, error } = await sb.from("config").select("value").eq("key", "dash_token_sha256").maybeSingle();
-  if (error) return { hash: null, err: error.message };
-  if (!data?.value) return { hash: null, err: null };
-  adminHashCache = { v: data.value, t: Date.now() };
-  return { hash: data.value, err: null };
+  if (error) return { hash: null, err: error.message, cached: false };
+  if (!data?.value) return { hash: null, err: null, cached: false };
+  adminHashCache = { v: data.value, t: now, rf: adminHashCache?.rf ?? 0 };
+  return { hash: data.value, err: null, cached: false };
 }
 
 async function sha256(s: string): Promise<string> {
@@ -39,9 +42,16 @@ async function authenticate(tok: string): Promise<{ auth: AuthMode | null; statu
   if (!tok) return { auth: null, status: 401, error: "unauthorized" };
   const tokHash = await sha256(tok);
 
-  const { hash: adminHash, err: adminErr } = await getAdminHash();
-  if (adminErr) return { auth: null, status: 500, error: "auth_lookup_failed" };
-  if (adminHash && tokHash === adminHash) return { auth: { role: "admin", hideBalances: false, hideName: false }, status: 200 };
+  let adminRes = await getAdminHash();
+  if (adminRes.err) return { auth: null, status: 500, error: "auth_lookup_failed" };
+  if (adminRes.hash && tokHash === adminRes.hash) return { auth: { role: "admin", hideBalances: false, hideName: false }, status: 200 };
+  // Bypass warm cache once every 2s on non-share mismatch so a newly rotated Master Admin key works immediately
+  if (adminRes.cached && !tok.startsWith("pm_shr_") && (!adminHashCache?.rf || Date.now() - adminHashCache.rf >= 2_000)) {
+    if (adminHashCache) adminHashCache.rf = Date.now();
+    adminRes = await getAdminHash(true);
+    if (adminRes.err) return { auth: null, status: 500, error: "auth_lookup_failed" };
+    if (adminRes.hash && tokHash === adminRes.hash) return { auth: { role: "admin", hideBalances: false, hideName: false }, status: 200 };
+  }
 
   // select("*") keeps share links working whether or not the show_name migration has been applied yet
   const { data: share, error: shareErr } = await sb

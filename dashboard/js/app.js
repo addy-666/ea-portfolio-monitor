@@ -1,9 +1,17 @@
 "use strict";
 // ------------------------------------------------------------------ wiring
 function setRangeButtons() { document.querySelectorAll("#ranges button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.r === S.range))); }
+function setColButtons() { document.querySelectorAll("#stratCols button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.cols === S.stratCols))); }
+function syncApiBox() {
+  const def = CFG.apiBase || "";
+  const cur = $("kApi").value.trim() || S.api;
+  const custom = Boolean(def && cur && cur !== def);
+  $("kApiReset").classList.toggle("hide", !custom);
+  $("kApiHint").textContent = custom ? "· custom server" : (cur ? "" : "· enter URL");
+}
 function start() {
   $("login").classList.add("hide"); $("app").classList.remove("hide");
-  setRangeButtons(); load(true);
+  setRangeButtons(); setColButtons(); load(true);
   clearInterval(S.timer); S.timer = setInterval(() => load(false), (CFG.refreshSeconds || 30) * 1000);
 }
 function logout(msg) {
@@ -36,23 +44,55 @@ function logout(msg) {
   S.data = null; S.adminData = null; S.sel = null; colorMap = new Map();
   setStatus("");
   $("app").classList.add("hide"); $("login").classList.remove("hide");
-  $("kApi").value = S.api; $("kKey").value = ""; $("kErr").textContent = msg || "";
+  $("kApi").value = S.api; $("kKey").value = ""; $("kKey").type = "password";
+  $("kEye").textContent = "Show"; $("kEye").setAttribute("aria-pressed", "false");
+  $("kCaps").classList.add("hide"); $("kErr").textContent = msg || "";
+  $("kAdv").open = !S.api; syncApiBox();
 }
-$("kGo").onclick = async () => {
-  S.api = $("kApi").value.trim(); S.key = $("kKey").value.trim(); S.shareMode = false; $("kErr").textContent = "";
+$("kEye").onclick = () => {
+  const show = $("kKey").type === "password";
+  $("kKey").type = show ? "text" : "password";
+  $("kEye").textContent = show ? "Hide" : "Show";
+  $("kEye").setAttribute("aria-pressed", String(show));
+  $("kKey").focus();
+};
+$("kKey").addEventListener("keyup", e => { $("kCaps").classList.toggle("hide", !e.getModifierState?.("CapsLock")); });
+$("kKey").addEventListener("keydown", e => { if (e.getModifierState) $("kCaps").classList.toggle("hide", !e.getModifierState("CapsLock")); });
+$("kApi").addEventListener("input", syncApiBox);
+$("kApiReset").onclick = () => { $("kApi").value = CFG.apiBase || ""; store.del(LS.api); syncApiBox(); };
+$("loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  if ($("kGo").disabled) return;
+  const apiUrl = ($("kApi").value.trim() || CFG.apiBase || "").trim();
+  const keyVal = $("kKey").value.trim();
+  $("kErr").textContent = "";
+  if (!apiUrl) { $("kErr").textContent = "Enter the API base URL in Connection settings."; $("kAdv").open = true; $("kApi").focus(); return; }
+  if (!keyVal) { $("kErr").textContent = "Enter your access key or password."; $("kKey").focus(); return; }
+  S.api = apiUrl; S.key = keyVal; S.shareMode = false;
   S.sel = null; colorMap = new Map(); S.adminData = null;
   S.login = store.get(LS.login) || "";
+  $("kGo").disabled = true; $("kGo").textContent = "Opening...";
   try {
     const d = await api({ range: "1d" });
-    store.set(LS.api, S.api);
+    if (S.api === (CFG.apiBase || "")) store.del(LS.api); else store.set(LS.api, S.api);
     store.set(LS.key, S.key);
     try { if (window.location.hash.includes("share=")) history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
     S.data = d;
     start();
-  } catch (e) { S.key = ""; $("kErr").textContent = e.auth ? "That key was not accepted." : "Could not reach the API: " + e.message; }
-};
-$("kKey").addEventListener("keydown", e => { if (e.key === "Enter") $("kGo").click(); });
+  } catch (err) {
+    S.key = "";
+    if (!err.auth) $("kAdv").open = true;
+    $("kErr").textContent = err.auth ? "That key was not accepted." : "Could not reach the API: " + err.message;
+  } finally {
+    $("kGo").disabled = false; $("kGo").textContent = "Open dashboard";
+  }
+});
 $("ranges").onclick = e => { const r = e.target.dataset.r; if (!r) return; S.range = r; store.set(LS.range, r); setRangeButtons(); load(true); };
+$("stratCols").onclick = e => {
+  const b = e.target.closest("button[data-cols]"); if (!b) return;
+  S.stratCols = b.dataset.cols; store.set(LS.stratCols, S.stratCols); setColButtons();
+  if (S.data?.live) renderStrategies(Boolean(S.data.auth?.hide_balances));
+};
 $("logoutBtn").onclick = () => logout("");
 $("themeBtn").onclick = () => {
   const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");

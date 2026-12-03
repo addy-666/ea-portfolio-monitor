@@ -1,7 +1,7 @@
 "use strict";
 // ------------------------------------------------------------------ state
 const LS = { api: "pm_api", key: "pm_key", range: "pm_range", theme: "pm_theme", login: "pm_login",
-             privBal: "pm_priv_bal", privName: "pm_priv_name" };
+             privBal: "pm_priv_bal", privName: "pm_priv_name", stratCols: "pm_strat_cols" };
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
                 set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
                 del: k => { try { localStorage.removeItem(k); } catch {} } };
@@ -36,6 +36,7 @@ let S = {
   // Master Admin privacy mode: the server redacts exactly as for a share link (never client-side only)
   priv: { bal: store.get("pm_priv_bal") === "1", name: store.get("pm_priv_name") === "1" },
   filter: { q: "", status: "all" },
+  stratCols: store.get("pm_strat_cols") || "overview",
   showAllTrades: false,
   flash: "",
   timer: null,

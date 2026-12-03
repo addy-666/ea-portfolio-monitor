@@ -86,6 +86,13 @@ const COLS_HIDDEN = [
   { k: "r_pf_h", h: "Range PF", v: s => s._p?.pf ?? 0, f: s => s._p ? ((s._p.pf ?? 0) >= 999 ? "∞" : Number(s._p.pf ?? 0).toFixed(2)) : "-" },
 ];
 
+const COL_SETS = {
+  overview: new Set(["status", "name", "magic", "symbols", "pos", "lots", "float", "real_day", "real_week", "real_month", "cur_dd", "r_net",
+    "float_pct", "real_day_pct", "real_week_pct", "real_month_pct", "cur_dd_pct", "r_net_pct"]),
+  risk: new Set(["status", "name", "cur_dd", "max_dd", "days_since_peak", "worst_day", "worst_all", "trades", "win_rate", "pf", "expectancy", "sharpe", "consec_loss", "r_n", "r_pf",
+    "cur_dd_pct", "max_dd_pct", "worst_day_pct", "worst_all_pct", "r_pf_h"]),
+};
+
 /** Strategy rows after the search box and status filter (shared by the table and the CSV export). */
 function strategyRows(hide) {
   const d = S.data, L = d.live.payload;
@@ -99,11 +106,17 @@ function strategyRows(hide) {
   return { rows, total: all.length };
 }
 
+function visibleCols(hide) {
+  const allCols = hide ? COLS_HIDDEN : COLS_FULL;
+  const set = COL_SETS[S.stratCols];
+  return { allCols, cols: set ? allCols.filter(c => set.has(c.k)) : allCols };
+}
+
 function renderStrategies(hide) {
-  const cols = hide ? COLS_HIDDEN : COLS_FULL;
+  const { allCols, cols } = visibleCols(hide);
   const { rows, total } = strategyRows(hide);
   $("stratCount").textContent = rows.length === total ? `${total}` : `${rows.length} of ${total}`;
-  const c = cols.find(x => x.k === S.sort.k) || cols[0];
+  const c = allCols.find(x => x.k === S.sort.k) || cols[0];
   rows.sort((a, b) => {
     const va = c.v(a), vb = c.v(b);
     const fa = (hide ? a.float_pct : a.float) ?? 0, fb = (hide ? b.float_pct : b.float) ?? 0;

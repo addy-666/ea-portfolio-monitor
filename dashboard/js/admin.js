@@ -26,13 +26,29 @@ function fallbackCopy(txt, done) {
   } catch {}
 }
 
-async function openAdmin() {
+function setAdminTab(tab = "tokens") {
+  document.querySelectorAll("#adminTabs [data-adm-tab]").forEach(b => {
+    b.setAttribute("aria-selected", String(b.dataset.admTab === tab));
+  });
+  document.querySelectorAll("#adminModal [data-adm-panel]").forEach(p => {
+    p.classList.toggle("hide", p.dataset.admPanel !== tab);
+  });
+}
+
+async function openAdmin(tab = "tokens") {
   $("adminModal").classList.remove("hide");
   showAdminErr("");
   showSecretBox("");
+  $("admCurKey").value = "";
+  $("admNewKey").value = "";
+  setAdminTab(tab);
   await refreshAdmin();
 }
-function closeAdmin() { $("adminModal").classList.add("hide"); }
+function closeAdmin() {
+  $("adminModal").classList.add("hide");
+  if ($("admCurKey")) $("admCurKey").value = "";
+  if ($("admNewKey")) $("admNewKey").value = "";
+}
 
 async function refreshAdmin() {
   try {

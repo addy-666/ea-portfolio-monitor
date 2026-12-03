@@ -1,9 +1,13 @@
 "use strict";
 // Admin modal handlers
-$("adminBtn").onclick = openAdmin;
+$("adminBtn").onclick = () => openAdmin("tokens");
 $("adminCloseBtn").onclick = closeAdmin;
 $("adminRefreshBtn").onclick = refreshAdmin;
 $("adminModal").onclick = e => { if (e.target === $("adminModal")) closeAdmin(); };
+$("adminTabs").onclick = e => {
+  const b = e.target.closest("button[data-adm-tab]");
+  if (b) setAdminTab(b.dataset.admTab);
+};
 
 $("createTokBtn").onclick = async () => {
   showAdminErr("");
@@ -129,3 +133,31 @@ $("adminModal").addEventListener("click", async e => {
   } catch (err) { showAdminErr(err.message); }
   finally { btn.disabled = false; }   // (the table is usually re-rendered anyway; this covers errors and cancels)
 });
+
+async function rotateAdminKey(generate) {
+  showAdminErr("");
+  const cur = $("admCurKey").value.trim(), nxt = $("admNewKey").value.trim();
+  if (!cur) { showAdminErr("Enter your current Master Admin key first."); $("admCurKey").focus(); return; }
+  if (!generate && nxt.length < 10) { showAdminErr("New password / key must be at least 10 characters."); $("admNewKey").focus(); return; }
+  const b1 = $("admChangeKeyBtn"), b2 = $("admGenKeyBtn");
+  b1.disabled = b2.disabled = true;
+  try {
+    const res = await adminApi("POST", { action: "change_admin_key", current_key: cur, ...(generate ? { generate: true } : { new_key: nxt }) });
+    const nextKey = generate ? res.token : nxt;
+    S.key = nextKey; store.set(LS.key, nextKey);
+    $("admCurKey").value = ""; $("admNewKey").value = "";
+    if (generate) {
+      showSecretBox(
+        `<strong>New Master Admin key saved</strong> (active now; copy and store safely — only its SHA-256 hash is kept):` +
+        `<code>${esc(nextKey)}</code>` +
+        `<div style="margin-top:6px"><button class="btn sm pri" id="copyNewAdminBtn">Copy key</button></div>`
+      );
+      $("copyNewAdminBtn").onclick = () => copyText(nextKey, $("copyNewAdminBtn"));
+    } else {
+      showSecretBox("<strong>Master Admin password updated</strong> — active immediately on this browser.");
+    }
+  } catch (e) { showAdminErr(e.message); }
+  finally { b1.disabled = b2.disabled = false; }
+}
+$("admChangeKeyBtn").onclick = () => rotateAdminKey(false);
+$("admGenKeyBtn").onclick = () => rotateAdminKey(true);
