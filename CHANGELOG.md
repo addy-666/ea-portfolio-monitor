@@ -17,18 +17,18 @@ Every change to this project is recorded here, newest first. Read this together 
 5. Versions: the system version is `vMAJOR.MINOR` (this file). The EA has its own `#property version`
    (`1.xx`), and each edge function has a Supabase deploy version number. All three are listed below.
 
-## Current state (2026-12-01 UTC / 2026-12-02 IST)
+## Current state (2026-12-03 UTC / 2026-12-04 IST)
 
 | Part | Repo | Live |
 |---|---|---|
-| EA `mt5/PortfolioMonitor.mq5` | v1.13 (compiles, 0 errors / 0 warnings) | **v1.12 running** on account 375058340 (owner compiled it; checked 2026-12-02: 5 EAs on charts, no empty names). **v1.13 (dashboard names) not copied/compiled in the terminal yet.** |
+| EA `mt5/PortfolioMonitor.mq5` | v1.13 (compiles, 0 errors / 0 warnings) | **Compiled by owner on live terminal** (checked 2026-12-03T20:53 UTC: account `35911237` online with 6 EAs on `XAUUSD.sc` and no empty names; 13 of 20 strategies unidentified, 0 saved `strategy_names` rows). Local `D0E8209F...\MQL5\Experts\` still holds the 2026-12-01 copy if that PC terminal is also used. |
 | Migrations | 0001-0008 | **0001-0008 applied** (see deployment log; 0002 superseded by 0004) |
 | `ingest` edge function | v1.5 code (returns `names`) | deploy **v4** (v1.5 code, 2026-12-01 19:14 UTC) |
 | `dash` edge function | v1.5 code (names overlay, account summaries, pending accounts) | deploy **v3** (v1.5 code, 2026-12-01 19:15 UTC) |
 | `admin` edge function | v1.5 code (`set_strategy_name`) | deploy **v4** (v1.5 code, 2026-12-01 19:16 UTC) |
 | Dashboard `dashboard/` | v1.5 (account switcher, strategy naming) | Vercel production `dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3` = **v1.5** (2026-12-01 19:40 UTC) at `ea-portfolio-monitor.vercel.app`. Rollback candidate: `dpl_792p51DRoN3Y2v5zd24HCGUNeVh1` (v1.4). |
-| Offline watchdog | `pm-watchdog` cron job in 0007 | **running** every 2 min since 18:14 UTC; account 375058340 recorded online. **Telegram not set up yet** (`telegram_configured: false`): the owner must save the bot token + chat id in Admin > Offline watchdog and send a test message. Until then outages only appear in the dashboard alerts. |
-| Git | branch `release/v1.3` (v1.4-v1.5 committed) | v1.1-v1.5 committed on `release/v1.3` (not merged into `main`; no git remote); EA v1.13 still needs copying + compiling in the MT5 terminal |
+| Offline watchdog | `pm-watchdog` cron job in 0007 | **running** every 2 min (`last_run` 2026-12-03T20:52 UTC); account `35911237` recorded online (`watch: true`). **Telegram not set up yet** (`telegram_configured: false`): the owner must save the bot token + chat id in Admin > Offline watchdog and send a test message. Until then outages only appear in the dashboard alerts. |
+| Git | branch `main` (v1.0-v1.5 merged from `release/v1.3`) | v1.1-v1.5 merged fast-forward into `main` (no git remote) |
 
 ---
 
@@ -57,7 +57,7 @@ vanished with one account and showed nothing about each account.
 - **EA v1.13** (`mt5/PortfolioMonitor.mq5`): `JGetStr` (JSON string decoder), `ApplyDashNames`; naming priority is
   dashboard > `InpNameOverrides` > automatic. A removed dashboard name goes back to detection only after the backend has
   answered once (no flapping on a restart without network). Telegram info alert when a magic is named from the dashboard.
-  Compiles with MetaEditor64: 0 errors, 0 warnings. **Still needs to be copied/compiled in the live MT5 terminal** (v1.12 is running; until v1.13 runs, dashboard-saved names show on the dashboard immediately but not yet in Telegram/chart panel).
+  Compiles with MetaEditor64: 0 errors, 0 warnings. Owner confirmed compiling in the live terminal (checked 2026-12-03T20:53 UTC on active account `35911237`; local `D0E8209F...\MQL5\Experts\` copy still holds the 2026-12-01 build).
 - **Dashboard (`dpl_5RLmBpTZGpahYHjsZm1dpfRdBit3`, deployed 2026-12-01 19:40 UTC)**:
   - Account switcher (`js/accounts.js`) replaces the `<select>`: current account under the title as a button; the list shows
     each account's state dot and text, equity and today's P&L (% only when hidden), pending accounts, search above 6 accounts,
