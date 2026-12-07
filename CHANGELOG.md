@@ -17,24 +17,31 @@ Every change to this project is recorded here, newest first. Read this together 
 5. Versions: the system version is `vMAJOR.MINOR` (this file). The EA has its own `#property version`
    (`1.xx`), and each edge function has a Supabase deploy version number. All three are listed below.
 
-## Current state (2026-12-03 UTC / 2026-12-04 IST)
+## Current state (2026-12-07 IST)
 
 | Part | Repo | Live |
 |---|---|---|
-| EA `mt5/PortfolioMonitor.mq5` | v1.13 (compiles, 0 errors / 0 warnings) | **Compiled by owner on live terminal** (checked 2026-12-03T20:53 UTC: account `35911237` online with 6 EAs on `XAUUSD.sc` and no empty names; 13 of 20 strategies unidentified, 0 saved `strategy_names` rows). Local `D0E8209F...\MQL5\Experts\` still holds the 2026-12-01 copy if that PC terminal is also used. |
+| EA `mt5/PortfolioMonitor.mq5` | v1.14 (`InpMagicGroups` magic-range consolidation; compiles, 0 errors / 0 warnings) | **v1.13 on live terminal** (`v1.14` is repo-only until copied & compiled in MetaEditor on the live VPS terminal; checked 2026-12-03T20:53 UTC: account `35911237` online with 6 EAs on `XAUUSD.sc`). Local `D0E8209F...\MQL5\Experts\` still holds the `v1.10` copy if that PC terminal is also used. |
 | Migrations | 0001-0010 | **0001-0010 applied** (see deployment log; 0002 superseded by 0004) |
 | `ingest` edge function | v1.5 code (returns `names`) | deploy **v4** (v1.5 code, 2026-12-01 19:14 UTC) |
 | `dash` edge function | v1.8 code (`get_trade_summary`, `hideBalances` gross redaction) | deploy **v6** (v1.8 code, 2026-12-03 21:45 UTC) |
 | `admin` edge function | v1.7 code (`change_admin_key`, cache refresh) | deploy **v5** (v1.7 code, 2026-12-03 21:34 UTC) |
 | Dashboard `dashboard/` | v1.8 (account Win rate & Profit factor Overview KPIs, `5 x 2` / `2 x 5` grid) | Vercel production `dpl_2QESbfHCsjKjEKgcnDAnZCcTcBRp` = **v1.8** (2026-12-03 21:52 UTC) at `ea-portfolio-monitor.vercel.app`. Rollback candidate: `dpl_GTARWAwvgzs1r1T1dTw4RpMWHdha` (v1.7). |
 | Offline watchdog | `pm-watchdog` cron job in 0007 | **running** every 2 min (`last_run` 2026-12-03T20:52 UTC); account `35911237` recorded online (`watch: true`). **Telegram not set up yet** (`telegram_configured: false`): the owner must save the bot token + chat id in Admin > Offline watchdog and send a test message. Until then outages only appear in the dashboard alerts. |
-| Git | branch `main` (v1.0-v1.8) | v1.0-v1.8 on `main` (no git remote) |
+| Git | branch `main` (v1.0-v1.8 + EA v1.14) | `origin` → `https://github.com/addy-666/ea-portfolio-monitor.git` (`main`) |
 
 ---
 
 ## [Unreleased]
 
-*(nothing pending deploy)*
+### EA v1.14 - `InpMagicGroups` multi-magic strategy consolidation (repo only)
+- **Why:** Multi-strategy EAs (e.g., Leo with 19 sequential sub-strategies `2078-2096` / `LLEO 6 Short`..`18 Short`, or `100-118`) emit one magic number and comment per sub-strategy. Previously `EnsureStrategy()` mapped `1 magic = 1 strategy`, splitting consolidated float, drawdown, Sharpe, streaks, Telegram blocks, and dashboard curves across 19 separate rows.
+- **Changed (`mt5/PortfolioMonitor.mq5`):**
+  - Added Discovery input `InpMagicGroups` (default `""`), supporting comma-separated rules `<range-or-list>=<DisplayName>[@<ChartEAName>]` (e.g., `2078-2096=Leo`, `100-118;125=Leo@LLEO_EA`, or multiple rules sharing the same `<DisplayName>`).
+  - `ParseMagicGroups()`, `GroupMagic()`, `FindGroupByCanon()`, and `GroupChartMatch()` fold every matching deal (`ApplyDeal`), open position (`Sample`), Telegram line (`PositionLines`), and open-position payload (`BuildPayload`, preserving `raw_magic` when remapped) under the group's first magic number (`canon`) while linking chart status (`RUNNING` / `ORPHAN` / `STOPPED`) against `@ChartEAName` (or exact/`Norm()`-equal display name).
+  - `LoadState()` deletes any previously saved ungrouped sub-magic rows from `PortfolioMonitor_<login>.sqlite`, resets affected canonical live-float/peak extremes so `FullRebuild()` / `MergePeaks()` recomputes exact consolidated history DD, and rewinds `g_tradeCursor = 0` once so existing Supabase `trades` rows re-upsert cleanly under the canonical magic.
+  - Note: for accounts that already uploaded separate sub-magic `strategy_points` before enabling `InpMagicGroups`, pre-upgrade 5-min curve rows for absorbed sub-magics remain in Supabase `strategy_points` unless cleaned up manually.
+- **Verified:** Compiled `mt5/PortfolioMonitor.mq5` with `C:\Program Files\MetaTrader 5\MetaEditor64.exe` -> `0 errors, 0 warnings`. Not yet deployed/compiled on the live VPS terminal.
 
 ---
 
@@ -315,8 +322,6 @@ nothing said so. The dashboard only showed "Stale" to someone already looking at
   migration history uses MCP version numbers, not the local file names.
 - **Edge functions**: Supabase MCP `deploy_edge_function` (or `supabase functions deploy <name> --no-verify-jwt`),
   always with `verify_jwt = false` (the functions check their own tokens). Order: migrations first.
-- **Dashboard**: the Vercel project is not connected to Git. Upload `dashboard/` (files at the project root)
-  as a preview deployment, compare `list_deployment_files` SHA1s with `sha1sum` of the local files, then
-  create the production deployment from the same SHA1s. Roll back with Vercel's "Promote" on an older deployment.
+- **Dashboard**: Vercel project `ea-portfolio-monitor` is linked to GitHub `addy-666/ea-portfolio-monitor` (`Root Directory = dashboard`, `Framework = Other`, build command empty, skip-unchanged enabled); pushes to `main` touching `dashboard/` auto-deploy. For manual uploads, upload `dashboard/` (files at the project root) as a preview deployment, compare `list_deployment_files` SHA1s with `sha1sum` of the local files, then create the production deployment from the same SHA1s. Roll back with Vercel's "Promote" on an older deployment.
 - **EA**: copy `mt5/PortfolioMonitor.mq5` to the terminal's `MQL5/Experts/`, compile in MetaEditor (F7),
   keep `.ex5` out of git.

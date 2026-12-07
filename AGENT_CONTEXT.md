@@ -7,7 +7,7 @@
 > **[CHANGELOG.md](CHANGELOG.md) is the history**: every change, every deployment (with IDs), and the
 > *Current state* table of what is in the repo vs. live. Read it next, and add an entry for every change you make.
 
-Last updated: 2026-12-04 (v1.1-v1.8 live on Supabase & Vercel: account Win rate & Profit factor Overview KPIs in 5 x 2 / 2 x 5 grid).
+Last updated: 2026-12-07 (v1.1-v1.8 live on Supabase & Vercel; EA v1.14 `InpMagicGroups` in repo pending VPS compile).
 
 ---
 
@@ -59,7 +59,7 @@ Design decisions and the reasons for them:
 
 | Path | Purpose |
 |---|---|
-| `mt5/PortfolioMonitor.mq5` | The monitor EA (v1.12). Single file (~1,800 lines); only include is `<Generic\HashMap.mqh>` (MT5 standard library). |
+| `mt5/PortfolioMonitor.mq5` | The monitor EA (v1.14). Single file (~2,090 lines); only include is `<Generic\HashMap.mqh>` (MT5 standard library). |
 | `supabase/migrations/20261109000001_init.sql` | Base tables (`config`, `accounts`, `live_state`, `equity_points`, `strategy_points`, `trades`, `alerts`), indexes, RLS, and query functions `get_equity`, `get_strategy_curve`, `get_daily`, `get_period_stats` (execute granted to `service_role` only). |
 | `supabase/migrations/20261109000002_retention.sql` | Initial retention draft (superseded by `20261130000004_retention_fix.sql`). |
 | `supabase/migrations/20261130000003_multi_account_shares.sql` | Adds `accounts.label`, `account_tokens`, `share_links`, retention `ts` indexes, `REVOKE ALL` on tables, and `greatest(1, p_bucket)` guards on curve RPCs. |
@@ -105,6 +105,7 @@ Design decisions and the reasons for them:
 | | `InpMarginLvlPct` | 300 | Margin level below X% (cooldown 30 min). |
 | | `InpCooldownMin` | 60 | Cooldown for repeating threshold alerts. |
 | Discovery | `InpNameOverrides` | "" | `magic=Name,magic=Name`. Second priority: names set in the dashboard (v1.13) win. |
+| | `InpMagicGroups` | "" | Merge sequential/listed magics into one strategy (`2078-2096=Leo`, `100-118;125=Leo@ChartEAName`, v1.14). |
 | | `InpHideIdleDays` | 30 | Hide stopped strategies idle longer than this from Telegram reports. |
 | Panel | `InpShowPanel`, `InpPanelX/Y`, `InpFontSize` | true, 8, 20, 8 | On-chart table. |
 
@@ -132,7 +133,8 @@ Design decisions and the reasons for them:
 
 ### 4.5 EA discovery and naming (`ScanCharts` + `LinkStrategies`)
 - Charts are walked with `ChartFirst/ChartNext`; `ChartGetString(id, CHART_EXPERT_NAME)` gives the attached EA name. The monitor's own chart is skipped.
-- Candidate matching order: name set in the dashboard (`dash`, v1.13) → `InpNameOverrides` (`config`) → single EA on symbol (`symbol`) → normalized comment match (`comment`) → magic within ±10 (`magic`) → unresolved `? (A / B)` (link `?`).
+- Candidate matching order: name set in the dashboard (`dash`, v1.13) → `InpMagicGroups` (`group`, v1.14) → `InpNameOverrides` (`config`) → single EA on symbol (`symbol`) → normalized comment match (`comment`) → magic within ±10 (`magic`) → unresolved `? (A / B)` (link `?`).
+- Magic groups (v1.14): `InpMagicGroups` (e.g. `2078-2096=Leo` or `100-118;125=Leo@ChartEAName`) folds matching deals, open positions, live extremes/DD, Telegram lines, and payloads under the group's first magic (`canon`), matching chart attachment via `@ChartEAName` (or exact/`Norm()`-equal display name) and cleaning any previously saved sub-magic rows in SQLite on startup (rewinding `g_tradeCursor = 0` once).
 - Dashboard names (v1.13): every successful upload's response carries `names` ("magic<TAB>name" lines, from `strategy_names`). `JGetStr` decodes it, `ApplyDashNames` rebuilds `g_dashNames` when the text changes and relinks at once (Telegram info alert "Magic #… named … from the dashboard"). A removed name resets `link` to "" so detection runs again, but only after the backend has answered once (`g_dashKnown`), so a restart without network keeps the persisted names. A `dash`/`config` name counts as running when an EA with exactly that name is on a chart.
 - Statuses: `MANUAL`, `RUNNING`, `RUNNING?`, `ORPHAN` (critical alert once per episode), `STOPPED`. Attached EAs with no linked magic appear as Idle.
 
@@ -253,12 +255,12 @@ Header `x-dash-token` accepts **ONLY** the Master Admin key (`share_links` token
   - Applied migrations in `supabase_migrations.schema_migrations`: `init`, `enable_pg_cron`, `multi_account_shares`. `20261130000004_retention_fix.sql` was applied manually in the SQL Editor by the owner on 2026-12-01 (so it may not appear in the migration history table).
   - **Applied via Supabase MCP:** `alert_dedupe_net_deposits` (`20261201161555`, = 0005), `share_show_name` (`20261201161608`, = 0006), `offline_watchdog` (`20261201181216`, = 0007), `strategy_names` (`20261201185322`, = 0008), `streaks` (`20261203212052`, = 0009, 2026-12-03), and `trade_summary_metrics` (`20261203214500`, = 0010, 2026-12-03). Because the remote migration history uses MCP version numbers rather than local file names, prefer the SQL Editor or the MCP (or `supabase migration repair`) over `supabase db push`.
   - **Deployed via Supabase MCP (`verify_jwt = false`, all `ACTIVE`):** `ingest` v4 (`19:14 UTC` Dec 1, v1.5), `dash` v6 (`21:45 UTC` Dec 3, v1.8), `admin` v5 (`21:34 UTC` Dec 3, v1.7). Smoke-tested live: `dash` v6 and `admin` v5 `OPTIONS` return `200` with CORS and `401` JSON on invalid key.
-- **Vercel** (team `addy-666s-projects`, project `ea-portfolio-monitor`, not connected to Git): dashboard **v1.8** in production since 2026-12-03 21:52 UTC as `dpl_2QESbfHCsjKjEKgcnDAnZCcTcBRp` at https://ea-portfolio-monitor.vercel.app (preview `dpl_F9JCHaJYAipyiyWxo4cVJJ5bBRsh`; all 18 `list_deployment_files` SHA1s and all 18 served HTTP assets verified SHA1-identical + security headers). Rollback candidate: `dpl_GTARWAwvgzs1r1T1dTw4RpMWHdha` (v1.7). Deploy procedure: CHANGELOG.md *How to deploy*.
+- **Vercel** (team `addy-666s-projects`, project `ea-portfolio-monitor`, linked to GitHub `addy-666/ea-portfolio-monitor` with `Root Directory = dashboard`): dashboard **v1.8** in production since 2026-12-03 21:52 UTC as `dpl_2QESbfHCsjKjEKgcnDAnZCcTcBRp` at https://ea-portfolio-monitor.vercel.app (preview `dpl_F9JCHaJYAipyiyWxo4cVJJ5bBRsh`; all 18 `list_deployment_files` SHA1s and all 18 served HTTP assets verified SHA1-identical + security headers). Rollback candidate: `dpl_GTARWAwvgzs1r1T1dTw4RpMWHdha` (v1.7). Deploy procedure: CHANGELOG.md *How to deploy*.
   - API base: `https://nliyfpizsvrypakkiart.supabase.co/functions/v1`.
   - `public.config` has `dash_token_sha256` seeded for the Master Admin key (plaintext delivered to owner, not stored in repo).
 - **MT5 EA**:
-  - Repo `mt5/PortfolioMonitor.mq5` is **v1.13** (`#property version "1.13"`, supports dashboard-saved strategy names returned by `ingest` v4).
-  - Owner confirmed compiling EA v1.13 on their live terminal (`2026-12-04 IST`); live DB (`2026-12-03T20:53 UTC`) shows active account **`35911237`** (`Hrithik 162k`, `VantageMarkets-Live 21`) uploading cleanly with 6 attached EAs on `XAUUSD.sc` and no empty names (`schema_v = "1"`, `0` `strategy_names` rows yet, `13` of `20` strategies unidentified). Local PC folder `C:\Users\Anubrata R\AppData\Roaming\MetaQuotes\Terminal\D0E8209F77C8CF37AD8BF550E51FF075\MQL5\Experts\PortfolioMonitor.mq5` still holds the 2026-12-01 copy if that terminal is also used.
+  - Repo `mt5/PortfolioMonitor.mq5` is **v1.14** (`#property version "1.14"`, adds `InpMagicGroups` magic-range consolidation on top of v1.13 dashboard-saved strategy names; compiles with 0 errors / 0 warnings in MetaEditor64; not yet copied/compiled on live VPS terminal).
+  - Owner confirmed compiling EA v1.13 on their live terminal (`2026-12-04 IST`); live DB (`2026-12-03T20:53 UTC`) shows active account **`35911237`** (`Hrithik 162k`, `VantageMarkets-Live 21`) uploading cleanly with 6 attached EAs on `XAUUSD.sc` and no empty names (`schema_v = "1"`, `0` `strategy_names` rows yet, `13` of `20` strategies unidentified). Local PC folder `C:\Users\Anubrata R\AppData\Roaming\MetaQuotes\Terminal\D0E8209F77C8CF37AD8BF550E51FF075\MQL5\Experts\PortfolioMonitor.mq5` still holds the `v1.10` copy if that terminal is also used.
 
 ---
 

@@ -17,7 +17,7 @@
 //|     https://nliyfpizsvrypakkiart.supabase.co                     |
 //+------------------------------------------------------------------+
 #property copyright   "EA Portfolio Monitor"
-#property version     "1.13"
+#property version     "1.14"
 #property description "Attach to ONE chart. Auto-discovers every EA on this account,"
 #property description "tracks performance, sends Telegram reports/alerts and feeds the web dashboard."
 
@@ -49,6 +49,7 @@ input int    InpCooldownMin    = 60;     // Repeat the same alert at most every 
 
 input group "=== Discovery ==="
 input string InpNameOverrides  = "";     // Optional fixed names, e.g. 9999=ESCOBAR,2001=Satori (names set in the dashboard win)
+input string InpMagicGroups    = "";     // Merge magics into one strategy, e.g. 2078-2096=Leo or 100-118=Leo@ChartEAName
 input int    InpHideIdleDays   = 30;     // Hide stopped strategies idle > N days from Telegram
 
 input group "=== Chart panel ==="
@@ -112,6 +113,9 @@ CHashMap<long,string> g_ovr;
 CHashMap<long,string> g_dashNames;        // names chosen in the dashboard (sent back by ingest)
 string               g_dashNamesRaw = "";
 bool                 g_dashKnown = false;   // the backend has answered with its name list at least once
+long                 g_grpFrom[], g_grpTo[], g_grpCanon[];
+string               g_grpName[], g_grpChart[];
+int                  g_nGrp = 0;
 
 // deals (time ordered) : strategy index, -1 = account-level fee/charge
 datetime g_dTime[]; double g_dNet[]; int g_dS[]; int g_nd = 0;
@@ -365,8 +369,112 @@ bool JGetStr(const string js, const string k, string &out)
 //==================================================================== STRATEGY REGISTRY
 void Notify(string level, string key, string text, int cooldownMin);
 
+bool ParsePosLong(string s, long &out)
+{
+   StringTrimLeft(s); StringTrimRight(s);
+   int len = StringLen(s);
+   if(len == 0) return false;
+   for(int i = 0; i < len; i++)
+   {
+      ushort c = StringGetCharacter(s, i);
+      if(c < '0' || c > '9') return false;
+   }
+   out = StringToInteger(s);
+   return out > 0;
+}
+long GroupMagic(long m)
+{
+   if(m <= 0) return m;
+   for(int i = 0; i < g_nGrp; i++)
+      if(m >= g_grpFrom[i] && m <= g_grpTo[i]) return g_grpCanon[i];
+   return m;
+}
+bool FindGroupByCanon(long canon, string &name, string &chartName)
+{
+   for(int i = 0; i < g_nGrp; i++)
+      if(g_grpCanon[i] == canon) { name = g_grpName[i]; chartName = g_grpChart[i]; return true; }
+   return false;
+}
+bool GroupChartMatch(const string chartEa, const string grpName, const string grpChart)
+{
+   if(chartEa == "") return false;
+   if(grpChart != "") return chartEa == grpChart;
+   return chartEa == grpName || Norm(chartEa) == Norm(grpName);
+}
+void ParseMagicGroups()
+{
+   g_nGrp = 0;
+   ArrayResize(g_grpFrom, 0); ArrayResize(g_grpTo, 0); ArrayResize(g_grpCanon, 0);
+   ArrayResize(g_grpName, 0); ArrayResize(g_grpChart, 0);
+   if(InpMagicGroups == "") return;
+   string items[];
+   int n = StringSplit(InpMagicGroups, ',', items);
+   for(int i = 0; i < n; i++)
+   {
+      string item = items[i];
+      StringTrimLeft(item); StringTrimRight(item);
+      if(item == "") continue;
+      int eq = StringFind(item, "=");
+      if(eq <= 0) { PrintFormat("PortfolioMonitor: ignoring invalid InpMagicGroups entry \"%s\" (expected range=Name)", item); continue; }
+      string lhs = StringSubstr(item, 0, eq), rhs = StringSubstr(item, eq + 1);
+      StringTrimLeft(lhs); StringTrimRight(lhs); StringTrimLeft(rhs); StringTrimRight(rhs);
+      if(lhs == "" || rhs == "") { PrintFormat("PortfolioMonitor: ignoring invalid InpMagicGroups entry \"%s\"", item); continue; }
+      string disp = rhs, chart = "";
+      int at = StringFind(rhs, "@");
+      if(at >= 0)
+      {
+         disp = StringSubstr(rhs, 0, at);
+         chart = StringSubstr(rhs, at + 1);
+         StringTrimLeft(disp); StringTrimRight(disp);
+         StringTrimLeft(chart); StringTrimRight(chart);
+      }
+      if(disp == "") { PrintFormat("PortfolioMonitor: ignoring InpMagicGroups entry \"%s\" (empty name)", item); continue; }
+
+      long sharedCanon = 0;
+      for(int g = 0; g < g_nGrp; g++)
+      {
+         if(g_grpName[g] == disp)
+         {
+            sharedCanon = g_grpCanon[g];
+            if(chart == "" && g_grpChart[g] != "") chart = g_grpChart[g];
+            break;
+         }
+      }
+
+      string specs[];
+      int ns = StringSplit(lhs, ';', specs);
+      for(int j = 0; j < ns; j++)
+      {
+         string sp = specs[j];
+         StringTrimLeft(sp); StringTrimRight(sp);
+         if(sp == "") continue;
+         long a = 0, b = 0;
+         int dash = StringFind(sp, "-");
+         if(dash < 0)
+         {
+            if(!ParsePosLong(sp, a)) { PrintFormat("PortfolioMonitor: ignoring bad magic \"%s\" in InpMagicGroups", sp); continue; }
+            b = a;
+         }
+         else
+         {
+            if(!ParsePosLong(StringSubstr(sp, 0, dash), a) || !ParsePosLong(StringSubstr(sp, dash + 1), b))
+            { PrintFormat("PortfolioMonitor: ignoring bad range \"%s\" in InpMagicGroups", sp); continue; }
+            if(a > b) { long tmp = a; a = b; b = tmp; }
+         }
+         if(sharedCanon == 0) sharedCanon = a;
+         int idx = g_nGrp++;
+         ArrayResize(g_grpFrom, g_nGrp); ArrayResize(g_grpTo, g_nGrp); ArrayResize(g_grpCanon, g_nGrp);
+         ArrayResize(g_grpName, g_nGrp); ArrayResize(g_grpChart, g_nGrp);
+         g_grpFrom[idx] = a; g_grpTo[idx] = b; g_grpCanon[idx] = sharedCanon;
+         g_grpName[idx] = disp; g_grpChart[idx] = chart;
+      }
+   }
+   if(g_nGrp > 0) PrintFormat("PortfolioMonitor: loaded %d magic group rule(s)", g_nGrp);
+}
+
 int EnsureStrategy(long magic)
 {
+   magic = GroupMagic(magic);
    int i;
    if(g_sIdx.TryGetValue(magic, i)) return i;
    i = g_nS;
@@ -377,7 +485,13 @@ int EnsureStrategy(long magic)
    g_nS++;
    g_sIdx.Add(magic, i);
    if(g_initDone && magic != 0)
-      Notify("info", "", "New strategy detected: magic #" + IntegerToString(magic) + " - will be named once matched to its chart", 0);
+   {
+      string gn, gc;
+      if(FindGroupByCanon(magic, gn, gc))
+         Notify("info", "", "New strategy group detected: \"" + gn + "\" (#" + IntegerToString(magic) + ")", 0);
+      else
+         Notify("info", "", "New strategy detected: magic #" + IntegerToString(magic) + " - will be named once matched to its chart", 0);
+   }
    return i;
 }
 void AddSymbol(int s, string sym)
@@ -498,6 +612,8 @@ void LoadState()
    g_tradeCursor = (datetime)(long)KvGet("trade_cursor", 0);
    g_dllAlerted  = KvGet("dll_alerted", 0) > 0.5;
 
+   long absorbed[], affected[];
+   int nAbs = 0, nAff = 0;
    int r = DatabasePrepare(g_db, "SELECT magic,name,link,symbols,first_seen,best_day,worst_day,best_week,worst_week,best_all,"
                                  "worst_all,max_pos_day,max_lots_day,max_pos,max_lots,peak,peak_time,max_dd FROM strat");
    if(r != INVALID_HANDLE)
@@ -512,15 +628,38 @@ void LoadState()
          DatabaseColumnDouble(r, 9, ba); DatabaseColumnDouble(r, 10, wa); DatabaseColumnInteger(r, 11, mpd);
          DatabaseColumnDouble(r, 12, mld); DatabaseColumnInteger(r, 13, mp); DatabaseColumnDouble(r, 14, ml);
          DatabaseColumnDouble(r, 15, pk); DatabaseColumnLong(r, 16, pt); DatabaseColumnDouble(r, 17, md);
-         int s = EnsureStrategy(m);
+         long cm = GroupMagic(m);
+         int s = EnsureStrategy(cm);
+         if(fs > 0 && (g_S[s].firstSeen == 0 || (datetime)fs < g_S[s].firstSeen)) g_S[s].firstSeen = (datetime)fs;
+         if(cm != m)
+         {
+            ArrayResize(absorbed, nAbs + 1); absorbed[nAbs++] = m;
+            bool seenAff = false;
+            for(int a = 0; a < nAff; a++) if(affected[a] == cm) { seenAff = true; break; }
+            if(!seenAff) { ArrayResize(affected, nAff + 1); affected[nAff++] = cm; }
+            continue;
+         }
          if(m != 0) { g_S[s].name = nm; g_S[s].link = lk; }
          if(sy != "") g_S[s].symbols = sy;
-         g_S[s].firstSeen = (datetime)fs;
          g_S[s].bestDay = bd; g_S[s].worstDay = wd; g_S[s].bestWeek = bw; g_S[s].worstWeek = ww;
          g_S[s].bestAll = ba; g_S[s].worstAll = wa; g_S[s].maxPosDay = mpd; g_S[s].maxLotsDay = mld;
          g_S[s].maxPosAll = mp; g_S[s].maxLotsAll = ml; g_S[s].peak = pk; g_S[s].peakTime = (datetime)pt; g_S[s].maxDD = md;
       }
       DatabaseFinalize(r);
+   }
+   if(nAbs > 0)
+   {
+      for(int i = 0; i < nAbs; i++)
+         DatabaseExecute(g_db, "DELETE FROM strat WHERE magic=" + IntegerToString(absorbed[i]));
+      for(int a = 0; a < nAff; a++)
+      {
+         int s = EnsureStrategy(affected[a]);
+         g_S[s].bestDay = 0; g_S[s].worstDay = 0; g_S[s].bestWeek = 0; g_S[s].worstWeek = 0;
+         g_S[s].bestAll = 0; g_S[s].worstAll = 0; g_S[s].maxPosDay = 0; g_S[s].maxLotsDay = 0;
+         g_S[s].maxPosAll = 0; g_S[s].maxLotsAll = 0; g_S[s].peak = 0; g_S[s].peakTime = 0; g_S[s].maxDD = 0;
+      }
+      g_tradeCursor = 0;
+      PrintFormat("PortfolioMonitor: merged %d sub-magic(s) into strategy group(s); re-syncing closed trades", nAbs);
    }
    r = DatabasePrepare(g_db, "SELECT pos_id,magic,mae,mfe FROM pos_exc");
    if(r != INVALID_HANDLE)
@@ -898,8 +1037,9 @@ void LinkStrategies()
          if(g_aName[a] != "" && StringFind(g_S[s].symbols, ";" + g_aSym[a] + ";") >= 0 && !InList(cand, nc, g_aName[a]))
          { ArrayResize(cand, nc + 1); cand[nc++] = g_aName[a]; }
 
-      // Priority: name set in the dashboard > InpNameOverrides > automatic detection
-      string ov;
+      // Priority: name set in the dashboard > InpMagicGroups > InpNameOverrides > automatic detection
+      string ov, grpName = "", grpChart = "";
+      bool isGrp = FindGroupByCanon(m, grpName, grpChart);
       bool fixedName = false;
       if(g_dashNames.TryGetValue(m, ov))
       {
@@ -907,10 +1047,11 @@ void LinkStrategies()
             Notify("info", "", "Magic #" + IntegerToString(m) + " (" + SymList(s) + ") named \"" + ov + "\" from the dashboard", 0);
          g_S[s].name = ov; g_S[s].link = "dash"; g_S[s].cands = ""; fixedName = true;
       }
+      else if(isGrp) { g_S[s].name = grpName; g_S[s].link = "group"; g_S[s].cands = ""; fixedName = true; }
       else if(g_ovr.TryGetValue(m, ov)) { g_S[s].name = ov; g_S[s].link = "config"; g_S[s].cands = ""; fixedName = true; }
       // a fixed name that has been removed since: detect again (dashboard names only once the backend has answered,
       // so a restart without network keeps the last names instead of flapping)
-      else if(g_S[s].link == "config" || (g_S[s].link == "dash" && g_dashKnown)) { g_S[s].name = ""; g_S[s].link = ""; }
+      else if(g_S[s].link == "config" || g_S[s].link == "group" || (g_S[s].link == "dash" && g_dashKnown)) { g_S[s].name = ""; g_S[s].link = ""; }
 
       if(!fixedName && (g_S[s].link == "" || g_S[s].link == "?"))
       {
@@ -959,10 +1100,14 @@ void LinkStrategies()
       if(g_S[s].link != "" && g_S[s].link != "?")
       {
          for(int a = 0; a < g_aN && !att; a++)
-            if(g_aName[a] == g_S[s].name && StringFind(g_S[s].symbols, ";" + g_aSym[a] + ";") >= 0) att = true;
+         {
+            bool nameOk = (g_S[s].link == "group") ? GroupChartMatch(g_aName[a], grpName, grpChart) : (g_aName[a] == g_S[s].name);
+            if(nameOk && StringFind(g_S[s].symbols, ";" + g_aSym[a] + ";") >= 0) att = true;
+         }
          // multi-symbol EA: attached on a chart whose symbol it has not traded yet
          if(!att && g_S[s].link != "symbol")
-            for(int a = 0; a < g_aN && !att; a++) if(g_aName[a] == g_S[s].name) att = true;
+            for(int a = 0; a < g_aN && !att; a++)
+               if((g_S[s].link == "group") ? GroupChartMatch(g_aName[a], grpName, grpChart) : (g_aName[a] == g_S[s].name)) att = true;
       }
       else att = (nc > 0);
       g_S[s].attached = att;
@@ -1019,6 +1164,11 @@ bool EaIsLinked(string name, string sym)
    for(int s = 0; s < g_nS; s++)
    {
       if(g_S[s].magic == 0) continue;
+      if(g_S[s].link == "group")
+      {
+         string gn, gc;
+         if(FindGroupByCanon(g_S[s].magic, gn, gc) && GroupChartMatch(name, gn, gc)) return true;
+      }
       if(g_S[s].name == name && g_S[s].link != "?" && g_S[s].link != "") return true;
       if((g_S[s].link == "?" || g_S[s].link == "") && StringFind(g_S[s].symbols, ";" + sym + ";") >= 0) return true;
    }
@@ -1319,11 +1469,12 @@ string PositionLines(int s)
    {
       for(int k = 0; k < g_oN; k++)
       {
-         if(g_oMagic[k] != m) continue;
+         if(GroupMagic(g_oMagic[k]) != m) continue;
          out += "   " + E_DOT + " " + (g_oType[k] == POSITION_TYPE_BUY ? "BUY " : "SELL ") + Lots(g_oVol[k]) + " " + g_oSym[k] +
                 " @" + PriceStr(g_oSym[k], g_oPx[k]) + " " + Money(g_oPl[k]) +
                 (g_oSl[k] > 0 ? " SL " + PriceStr(g_oSym[k], g_oSl[k]) : "") +
-                (g_oTp[k] > 0 ? " TP " + PriceStr(g_oSym[k], g_oTp[k]) : "") + "\n";
+                (g_oTp[k] > 0 ? " TP " + PriceStr(g_oSym[k], g_oTp[k]) : "") +
+                (g_oMagic[k] != m ? " [#" + IntegerToString(g_oMagic[k]) + "]" : "") + "\n";
       }
       return out;
    }
@@ -1331,7 +1482,7 @@ string PositionLines(int s)
    string ks[]; int kn[]; double kl[], kpx[], kpl[]; int n = 0;
    for(int k = 0; k < g_oN; k++)
    {
-      if(g_oMagic[k] != m) continue;
+      if(GroupMagic(g_oMagic[k]) != m) continue;
       string key = g_oSym[k] + (g_oType[k] == POSITION_TYPE_BUY ? "|B" : "|S");
       int e = -1;
       for(int x = 0; x < n; x++) if(ks[x] == key) { e = x; break; }
@@ -1562,7 +1713,9 @@ string BuildPayload(datetime srv, bool snap5, int &nT, datetime &maxClose)
       int xi; double mae = 0, mfe = 0;
       if(g_xIdx.TryGetValue(g_oPid[k], xi)) { mae = g_xMae[xi]; mfe = g_xMfe[xi]; }
       int dg = SymbolDigits(g_oSym[k]);
-      j += (k > 0 ? "," : "") + "{" + JI("ticket", (long)g_oTk[k]) + "," + JI("magic", g_oMagic[k]) + "," + JS("symbol", g_oSym[k]) + "," +
+      long pm = GroupMagic(g_oMagic[k]);
+      j += (k > 0 ? "," : "") + "{" + JI("ticket", (long)g_oTk[k]) + "," + JI("magic", pm) + "," +
+           (pm != g_oMagic[k] ? JI("raw_magic", g_oMagic[k]) + "," : "") + JS("symbol", g_oSym[k]) + "," +
            JS("type", g_oType[k] == POSITION_TYPE_BUY ? "BUY" : "SELL") + "," + JD("lots", g_oVol[k]) + "," + JD("open_px", g_oPx[k], dg) + "," +
            JD("sl", g_oSl[k], dg) + "," + JD("tp", g_oTp[k], dg) + "," + JI("open_time", (long)g_oTime[k]) + "," + JD("pl", g_oPl[k]) + "," +
            JD("mae", mae) + "," + JD("mfe", mfe) + "," + JS("comment", g_oCmt[k]) + "}";
@@ -1840,6 +1993,7 @@ int StartMonitor()
    g_pushEvery = (int)MathMax(10, InpPushSec);
    ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
    ParseOverrides();
+   ParseMagicGroups();
 
    TextSetFont("Consolas", -InpFontSize * 10);
    uint tw = 0, th = 0;

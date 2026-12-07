@@ -94,6 +94,7 @@ Only run **one** monitor per account, in the same terminal as the EAs, because t
   2. if several EAs share that symbol, the EA name appears in the order comment;
   3. it is within ±10 of a magic already matched to one of those EAs (for example pyramid or basket magics).
 - If two different EAs trade the same symbol and none of these rules decides, the strategy shows as `? (EA1 / EA2)`. Use the optional input *Name overrides*, for example `9999=ESCOBAR,2001=Satori`.
+- **Single EA with multiple magic numbers (sub-strategies):** use *Magic groups* (`InpMagicGroups`, v1.14+) to consolidate a magic range or list into one combined strategy (including combined float, drawdown, PF, Sharpe, Telegram blocks, and curves), e.g. `2078-2096=Leo` or `100-118=Leo@ChartEAName` (add `@ChartEAName` if the `.ex5` file name on the chart differs from the display name).
 - Statuses:
   - **Running**: its EA is on a chart.
   - **Orphan**: it has open positions but its EA is gone. This sends a critical alert.
