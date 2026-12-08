@@ -17,7 +17,7 @@
 //|     https://nliyfpizsvrypakkiart.supabase.co                     |
 //+------------------------------------------------------------------+
 #property copyright   "EA Portfolio Monitor"
-#property version     "1.14"
+#property version     "1.15"
 #property description "Attach to ONE chart. Auto-discovers every EA on this account,"
 #property description "tracks performance, sends Telegram reports/alerts and feeds the web dashboard."
 
@@ -28,6 +28,7 @@ input group "=== Telegram ==="
 input string InpTgToken        = "";     // Bot token (from @BotFather)
 input string InpTgChatId       = "";     // Chat ID (user / group / channel)
 input int    InpReportEveryMin = 60;     // Status report every N minutes (0 = off, clock aligned)
+input bool   InpHourlyDetailed = false;  // Hourly Telegram: full detailed report (false = vital summary only)
 input int    InpTzOffsetMin    = 330;    // Your time zone vs GMT in minutes (IST = 330)
 input bool   InpDailyReport    = true;   // Daily close report (broker day)
 input bool   InpWeeklyReport   = true;   // Weekly report
@@ -76,7 +77,7 @@ struct SStrat
    double   maxLotsDay, maxLotsAll;
    // realized (from history)
    double   rDay, rPrevDay, rWeek, rMonth, rAll, comm, swp;
-   int      trades, wins, losses, consecL, maxConsecL, nExc;
+   int      trades, tradesDay, wins, losses, consecL, maxConsecL, nExc;
    double   grossW, grossL, sumHold, sumMae, worstMae, sumMfe, sharpe;
    // drawdown on (realized + floating) curve
    double   peak, maxDD, curDD;
@@ -99,7 +100,7 @@ struct SStrat
    {
       firstDeal = 0; lastDeal = 0;
       rDay = 0; rPrevDay = 0; rWeek = 0; rMonth = 0; rAll = 0; comm = 0; swp = 0;
-      trades = 0; wins = 0; losses = 0; consecL = 0; maxConsecL = 0; nExc = 0;
+      trades = 0; tradesDay = 0; wins = 0; losses = 0; consecL = 0; maxConsecL = 0; nExc = 0;
       grossW = 0; grossL = 0; sumHold = 0; sumMae = 0; worstMae = 0; sumMfe = 0; sharpe = 0;
       hcum = 0; hpeak = 0; hdd = 0; hpeakTime = 0;
    }
@@ -802,6 +803,7 @@ void AddClosed(int p)
    int s = g_pS[p];
    double n = g_pNet[p];
    g_S[s].trades++;
+   if(g_pClose[p] >= g_bdS) g_S[s].tradesDay++;
    if(n > 0)      { g_S[s].wins++;   g_S[s].grossW += n;  g_S[s].consecL = 0; }
    else if(n < 0) { g_S[s].losses++; g_S[s].grossL += -n; g_S[s].consecL++;
                     if(g_S[s].consecL > g_S[s].maxConsecL) g_S[s].maxConsecL = g_S[s].consecL; }
@@ -1460,6 +1462,15 @@ bool Visible(int s, datetime now)
    return g_S[s].lastDeal > 0 && now - g_S[s].lastDeal < (long)InpHideIdleDays * 86400;
 }
 
+bool HourlyVisible(int s, datetime now)
+{
+   if(g_S[s].pos > 0 || g_S[s].tradesDay > 0 || MathAbs(g_S[s].rDay) > 0.001) return true;
+   if(g_S[s].status == "RUNNING") return true;
+   if(g_S[s].status == "RUNNING?")
+      return InpHideIdleDays > 0 && g_S[s].lastDeal > 0 && now - g_S[s].lastDeal < (long)MathMin(InpHideIdleDays, 14) * 86400;
+   return false;
+}
+
 string PositionLines(int s)
 {
    string out = "";
@@ -1525,26 +1536,46 @@ string StrategyBlock(int s, datetime now)
    return t;
 }
 
+string StrategyBlockCompact(int s)
+{
+   string t = StatusIcon(g_S[s].status) + " <b>" + HtmlEsc(SName(s)) + "</b>" +
+              (g_S[s].magic != 0 ? " #" + IntegerToString(g_S[s].magic) : "") +
+              (g_S[s].pos > 0 ? " · " + IntegerToString(g_S[s].pos) + " open (" + Money(g_S[s].flt) + ")" : "") +
+              (g_S[s].status == "ORPHAN" ? " · <b>EA NOT RUNNING</b>" : "") + "\n";
+   t += "Today " + Money(g_S[s].rDay) + " (" + IntegerToString(g_S[s].tradesDay) + " tr) · Wk " +
+        Money(g_S[s].rWeek) + " · Mo " + Money(g_S[s].rMonth) + "\n";
+   return t;
+}
+
 string BuildStatus()
 {
    datetime now = ServerNow();
-   string t = E_CHART + " <b>EA PORTFOLIO</b> · " + LocalStr() + "\n";
-   t += HtmlEsc(AccountInfoString(ACCOUNT_COMPANY)) + " · #" + IntegerToString(g_login) + "\n";
-   t += "Equity <b>" + Money(g_eq, false) + "</b> · Bal " + Money(g_bal, false) + "\n";
-   t += "Float " + Money(g_flt) + " (" + Pct(PctBal(g_flt)) + ")" + (g_margin > 0 ? " · ML " + Thou(g_ml, 0) + "%" : " · no margin used") + "\n";
-   t += "Day <b>" + Money(g_dayPnl) + "</b> (" + Pct(g_dayPnlPct) + ") · Wk " + Money(g_acctRealWeek) + " · Mo " + Money(g_acctRealMonth) + " (closed)\n";
-   t += "DD now " + DoubleToString(g_ddNowPct, 2) + "% · Max " + DoubleToString(g_maxDDPct, 2) + "% · Day worst " + DoubleToString(g_dayMaxDDPct, 2) + "%\n";
-   if(g_eN > 0)
-   {
-      t += "Exposure:";
-      for(int e = 0; e < g_eN; e++)
-      {
-         double net = g_eB[e] - g_eSl[e];
-         t += (e > 0 ? " ·" : "") + " " + g_eSym[e] + " " + (net > 0 ? "+" : "") + Lots(net) + (g_eB[e] > 0 && g_eSl[e] > 0 ? " (hedged " + Lots(MathMin(g_eB[e], g_eSl[e])) + ")" : "");
-      }
-      t += "\n";
-   }
    bool conn = (bool)TerminalInfoInteger(TERMINAL_CONNECTED), algo = (bool)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED);
+   bool compact = !InpHourlyDetailed;
+   string t = E_CHART + " <b>EA PORTFOLIO</b> · " + LocalStr() + (compact ? " · #" + IntegerToString(g_login) + "\n" : "\n");
+   if(compact)
+   {
+      t += "Eq <b>" + Money(g_eq, false) + "</b> · Bal " + Money(g_bal, false) + " · Float " + Money(g_flt) + " (" + Pct(PctBal(g_flt)) + ")\n";
+      t += "Day <b>" + Money(g_dayPnl) + "</b> (" + Pct(g_dayPnlPct) + ") · Wk " + Money(g_acctRealWeek) + " · Mo " + Money(g_acctRealMonth) + " · DD " + DoubleToString(g_ddNowPct, 2) + "%\n";
+   }
+   else
+   {
+      t += HtmlEsc(AccountInfoString(ACCOUNT_COMPANY)) + " · #" + IntegerToString(g_login) + "\n";
+      t += "Equity <b>" + Money(g_eq, false) + "</b> · Bal " + Money(g_bal, false) + "\n";
+      t += "Float " + Money(g_flt) + " (" + Pct(PctBal(g_flt)) + ")" + (g_margin > 0 ? " · ML " + Thou(g_ml, 0) + "%" : " · no margin used") + "\n";
+      t += "Day <b>" + Money(g_dayPnl) + "</b> (" + Pct(g_dayPnlPct) + ") · Wk " + Money(g_acctRealWeek) + " · Mo " + Money(g_acctRealMonth) + " (closed)\n";
+      t += "DD now " + DoubleToString(g_ddNowPct, 2) + "% · Max " + DoubleToString(g_maxDDPct, 2) + "% · Day worst " + DoubleToString(g_dayMaxDDPct, 2) + "%\n";
+      if(g_eN > 0)
+      {
+         t += "Exposure:";
+         for(int e = 0; e < g_eN; e++)
+         {
+            double net = g_eB[e] - g_eSl[e];
+            t += (e > 0 ? " ·" : "") + " " + g_eSym[e] + " " + (net > 0 ? "+" : "") + Lots(net) + (g_eB[e] > 0 && g_eSl[e] > 0 ? " (hedged " + Lots(MathMin(g_eB[e], g_eSl[e])) + ")" : "");
+         }
+         t += "\n";
+      }
+   }
    if(!conn || !algo) t += E_SIREN + " " + (!conn ? "DISCONNECTED " : "") + (!algo ? "ALGO TRADING OFF" : "") + "\n";
    t += E_LINE + "\n";
 
@@ -1552,18 +1583,24 @@ string BuildStatus()
    ArrayResize(idx, g_nS); ArrayResize(key, g_nS);
    for(int s = 0; s < g_nS; s++)
    {
-      key[s] = StatusRank(g_S[s].status) * 1e9 + g_S[s].flt;   // running first; inside a group, biggest floating loss first
-      if(Visible(s, now)) idx[n++] = s;
+      bool keep = compact ? HourlyVisible(s, now) : Visible(s, now);
+      if(!keep) continue;
+      key[s] = compact
+         ? StatusRank(g_S[s].status) * 1e9 - MathAbs(g_S[s].rDay) - g_S[s].pos * 1000.0
+         : StatusRank(g_S[s].status) * 1e9 + g_S[s].flt;
+      idx[n++] = s;
    }
    SortIdx(idx, n, key, false);
-   int shown = 0;
-   for(int i = 0; i < n; i++) { t += StrategyBlock(idx[i], now) + "\n"; shown++; }
-   if(shown == 0) t += "No active strategies.\n";
+   for(int i = 0; i < n; i++) t += (compact ? StrategyBlockCompact(idx[i]) : StrategyBlock(idx[i], now)) + "\n";
+   if(n == 0) t += "No active strategies.\n";
 
-   string idle = "";
-   for(int a = 0; a < g_aN; a++)
-      if(!EaIsLinked(g_aName[a], g_aSym[a])) idle += (idle != "" ? ", " : "") + HtmlEsc(g_aName[a]) + " (" + g_aSym[a] + " " + g_aTf[a] + ")";
-   if(idle != "") t += E_STOP + " Attached, no trades yet: " + idle + "\n";
+   if(!compact)
+   {
+      string idle = "";
+      for(int a = 0; a < g_aN; a++)
+         if(!EaIsLinked(g_aName[a], g_aSym[a])) idle += (idle != "" ? ", " : "") + HtmlEsc(g_aName[a]) + " (" + g_aSym[a] + " " + g_aTf[a] + ")";
+      if(idle != "") t += E_STOP + " Attached, no trades yet: " + idle + "\n";
+   }
    return t;
 }
 

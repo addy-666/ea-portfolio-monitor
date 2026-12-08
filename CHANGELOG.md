@@ -17,22 +17,33 @@ Every change to this project is recorded here, newest first. Read this together 
 5. Versions: the system version is `vMAJOR.MINOR` (this file). The EA has its own `#property version`
    (`1.xx`), and each edge function has a Supabase deploy version number. All three are listed below.
 
-## Current state (2026-12-07 IST)
+## Current state (2026-12-09 IST)
 
 | Part | Repo | Live |
 |---|---|---|
-| EA `mt5/PortfolioMonitor.mq5` | v1.14 (`InpMagicGroups` magic-range consolidation; compiles, 0 errors / 0 warnings) | **v1.13 on live terminal** (`v1.14` is repo-only until copied & compiled in MetaEditor on the live VPS terminal; checked 2026-12-03T20:53 UTC: account `35911237` online with 6 EAs on `XAUUSD.sc`). Local `D0E8209F...\MQL5\Experts\` still holds the `v1.10` copy if that PC terminal is also used. |
+| EA `mt5/PortfolioMonitor.mq5` | v1.15 (compact vital hourly Telegram report + `InpHourlyDetailed` toggle, builds on v1.14 `InpMagicGroups`; compiles, 0 errors / 0 warnings) | **v1.13 on live terminal** (`v1.14`–`v1.15` are repo-only until copied & compiled in MetaEditor on the live VPS terminal; checked 2026-12-08T07:38 UTC: account `35911237` online with 3 EAs on `XAUUSD.sc`). Local `D0E8209F...\MQL5\Experts\` still holds the `v1.10` copy if that PC terminal is also used. |
 | Migrations | 0001-0010 | **0001-0010 applied** (see deployment log; 0002 superseded by 0004) |
 | `ingest` edge function | v1.5 code (returns `names`) | deploy **v4** (v1.5 code, 2026-12-01 19:14 UTC) |
 | `dash` edge function | v1.8 code (`get_trade_summary`, `hideBalances` gross redaction) | deploy **v6** (v1.8 code, 2026-12-03 21:45 UTC) |
 | `admin` edge function | v1.7 code (`change_admin_key`, cache refresh) | deploy **v5** (v1.7 code, 2026-12-03 21:34 UTC) |
 | Dashboard `dashboard/` | v1.8 (account Win rate & Profit factor Overview KPIs, `5 x 2` / `2 x 5` grid) | Vercel production `dpl_2QESbfHCsjKjEKgcnDAnZCcTcBRp` = **v1.8** (2026-12-03 21:52 UTC) at `ea-portfolio-monitor.vercel.app`. Rollback candidate: `dpl_GTARWAwvgzs1r1T1dTw4RpMWHdha` (v1.7). |
 | Offline watchdog | `pm-watchdog` cron job in 0007 | **running** every 2 min (`last_run` 2026-12-03T20:52 UTC); account `35911237` recorded online (`watch: true`). **Telegram not set up yet** (`telegram_configured: false`): the owner must save the bot token + chat id in Admin > Offline watchdog and send a test message. Until then outages only appear in the dashboard alerts. |
-| Git | branch `main` (v1.0-v1.8 + EA v1.14) | `origin` → `https://github.com/addy-666/ea-portfolio-monitor.git` (`main`) |
+| Git | branch `main` (v1.0-v1.8 + EA v1.15) | `origin` → `https://github.com/addy-666/ea-portfolio-monitor.git` (`main`) |
 
 ---
 
 ## [Unreleased]
+
+### EA v1.15 - compact vital hourly Telegram updates (repo only)
+- **Why:** The hourly Telegram status report (`BuildStatus()`) previously included 6+ lines per strategy (best/worst daily float, drawdowns, WR/PF/streaks, individual position lines, exposure, and idle stopped strategies up to `InpHideIdleDays` = 30 days), causing noisy walls of text on multi-EA accounts.
+- **Changed (`mt5/PortfolioMonitor.mq5`):**
+  - Added Telegram input `InpHourlyDetailed` (default `false` = compact vital summary; set `true` for the legacy full detailed hourly report).
+  - Tracked per-strategy today closed trade count `tradesDay` in `SStrat` (`ResetHist()`, `AddClosed()` for `g_pClose[p] >= g_bdS`).
+  - Added `HourlyVisible()` and `StrategyBlockCompact()` for `!InpHourlyDetailed`:
+    - 3-line account header (`Eq · Bal · Float`, `Day · Wk · Mo · DD` + fault warning if disconnected or algo trading off).
+    - Per-strategy 2-line vital summary: status icon, strategy name + `#magic` (+ open count & float only when `pos > 0`), and `Today <pnl> (<tradesDay> tr) · Wk <pnl> · Mo <pnl>`.
+    - Skips stopped/manual strategies with 0 open positions and 0 today trades/P&L, and skips `RUNNING?` magics idle > `min(InpHideIdleDays, 14)` days while keeping `DrawPanel()` (`Visible()`) and Daily/Weekly/Monthly reports (`BuildPeriod()`) unchanged.
+- **Verified:** Compiled `mt5/PortfolioMonitor.mq5` with `C:\Program Files\MetaTrader 5\MetaEditor64.exe` -> `0 errors, 0 warnings` (`287,820` B `.ex5`). Not yet copied/compiled on the live VPS terminal.
 
 ### EA v1.14 - `InpMagicGroups` multi-magic strategy consolidation (repo only)
 - **Why:** Multi-strategy EAs (e.g., Leo with 19 sequential sub-strategies `2078-2096` / `LLEO 6 Short`..`18 Short`, or `100-118`) emit one magic number and comment per sub-strategy. Previously `EnsureStrategy()` mapped `1 magic = 1 strategy`, splitting consolidated float, drawdown, Sharpe, streaks, Telegram blocks, and dashboard curves across 19 separate rows.

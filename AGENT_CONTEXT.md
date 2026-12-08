@@ -7,7 +7,7 @@
 > **[CHANGELOG.md](CHANGELOG.md) is the history**: every change, every deployment (with IDs), and the
 > *Current state* table of what is in the repo vs. live. Read it next, and add an entry for every change you make.
 
-Last updated: 2026-12-07 (v1.1-v1.8 live on Supabase & Vercel; EA v1.14 `InpMagicGroups` in repo pending VPS compile).
+Last updated: 2026-12-09 (v1.1-v1.8 live on Supabase & Vercel; EA v1.15 compact hourly Telegram + v1.14 `InpMagicGroups` in repo pending VPS compile).
 
 ---
 
@@ -59,7 +59,7 @@ Design decisions and the reasons for them:
 
 | Path | Purpose |
 |---|---|
-| `mt5/PortfolioMonitor.mq5` | The monitor EA (v1.14). Single file (~2,090 lines); only include is `<Generic\HashMap.mqh>` (MT5 standard library). |
+| `mt5/PortfolioMonitor.mq5` | The monitor EA (v1.15). Single file (~2,130 lines); only include is `<Generic\HashMap.mqh>` (MT5 standard library). |
 | `supabase/migrations/20261109000001_init.sql` | Base tables (`config`, `accounts`, `live_state`, `equity_points`, `strategy_points`, `trades`, `alerts`), indexes, RLS, and query functions `get_equity`, `get_strategy_curve`, `get_daily`, `get_period_stats` (execute granted to `service_role` only). |
 | `supabase/migrations/20261109000002_retention.sql` | Initial retention draft (superseded by `20261130000004_retention_fix.sql`). |
 | `supabase/migrations/20261130000003_multi_account_shares.sql` | Adds `accounts.label`, `account_tokens`, `share_links`, retention `ts` indexes, `REVOKE ALL` on tables, and `greatest(1, p_bucket)` guards on curve RPCs. |
@@ -92,6 +92,7 @@ Design decisions and the reasons for them:
 | Telegram | `InpTgToken` | "" | Bot token (BotFather). Empty means Telegram is off. |
 | | `InpTgChatId` | "" | Chat ID (user, group or channel). |
 | | `InpReportEveryMin` | 60 | Status report interval, aligned to the clock in the display time zone (0 = off). |
+| | `InpHourlyDetailed` | false | Hourly Telegram mode: `false` = compact vital summary (`Day (trades) / Wk / Mo`); `true` = legacy full report (v1.15). |
 | | `InpTzOffsetMin` | 330 | Display time zone vs GMT (IST). Used only for display and report scheduling. |
 | | `InpDailyReport` / `InpWeeklyReport` / `InpMonthlyReport` | true | Period reports at broker rollover. |
 | | `InpMsgOnClose` | false | One message per close burst per strategy (grids would be noisy). |
@@ -110,7 +111,7 @@ Design decisions and the reasons for them:
 | Panel | `InpShowPanel`, `InpPanelX/Y`, `InpFontSize` | true, 8, 20, 8 | On-chart table. |
 
 ### 4.2 Code layout (section banners `//====`)
-`INPUTS` → `STRATEGY RECORD` (struct `SStrat`) → `GLOBALS` → `SMALL HELPERS` (`SymbolDigits`, `UrlOrigin`, time, formatting, JSON, emoji) → `STRATEGY REGISTRY` (`EnsureStrategy`, `SName`, `PF`, `WinRate`, `ParseOverrides`) → `DATABASE` (SQLite: `DbOpen`, `LoadState`, `SaveState`, `KvGet/KvSet`) → `OPEN POSITIONS` (`CollectPositions`, `UpdateExc`) → `HISTORY (incremental)` (`ApplyDeal`, `AddClosed`, `FullRebuild`, `IncrementalUpdate`, `ComputeSharpe`, `MergePeaks`) → `CHART SCAN + LINKING` (`ScanCharts`, `LinkStrategies`, `UpdateStatus`, `EaIsLinked`) → `TELEGRAM` (`QueueTg`, `TgSend`, `ProcessTg`) → `ALERTS` (`Notify`, `CheckAlerts`) → `ROLLOVER` (`CheckRollover`, `ResetDay`) → `SAMPLING` (`Sample`) → `REPORTS` (`BuildStatus`, `StrategyBlock`, `PositionLines`, `BuildPeriod`, `ProcessDeals`) → `DASHBOARD PUSH` (`StrategyJson`, `BuildPayload`, `Push`) → `CHART PANEL` (`Cell`, `DropCell`, `DrawPanel`, `OnChartEvent`) → `EVENT HANDLERS` (`OnInit`, `OnDeinit`, `OnTimer`, `OnTradeTransaction`).
+`INPUTS` → `STRATEGY RECORD` (struct `SStrat`) → `GLOBALS` → `SMALL HELPERS` (`SymbolDigits`, `UrlOrigin`, time, formatting, JSON, emoji) → `STRATEGY REGISTRY` (`EnsureStrategy`, `SName`, `PF`, `WinRate`, `ParseOverrides`) → `DATABASE` (SQLite: `DbOpen`, `LoadState`, `SaveState`, `KvGet/KvSet`) → `OPEN POSITIONS` (`CollectPositions`, `UpdateExc`) → `HISTORY (incremental)` (`ApplyDeal`, `AddClosed`, `FullRebuild`, `IncrementalUpdate`, `ComputeSharpe`, `MergePeaks`) → `CHART SCAN + LINKING` (`ScanCharts`, `LinkStrategies`, `UpdateStatus`, `EaIsLinked`) → `TELEGRAM` (`QueueTg`, `TgSend`, `ProcessTg`) → `ALERTS` (`Notify`, `CheckAlerts`) → `ROLLOVER` (`CheckRollover`, `ResetDay`) → `SAMPLING` (`Sample`) → `REPORTS` (`BuildStatus`, `HourlyVisible`, `StrategyBlockCompact`, `StrategyBlock`, `PositionLines`, `BuildPeriod`, `ProcessDeals`) → `DASHBOARD PUSH` (`StrategyJson`, `BuildPayload`, `Push`) → `CHART PANEL` (`Cell`, `DropCell`, `DrawPanel`, `OnChartEvent`) → `EVENT HANDLERS` (`OnInit`, `OnDeinit`, `OnTimer`, `OnTradeTransaction`).
 
 ### 4.3 Core data model
 - **Strategy = one magic number.** `SStrat g_S[]` is indexed through `CHashMap<long,int> g_sIdx`. Magic 0 is "Manual trades".
@@ -259,7 +260,7 @@ Header `x-dash-token` accepts **ONLY** the Master Admin key (`share_links` token
   - API base: `https://nliyfpizsvrypakkiart.supabase.co/functions/v1`.
   - `public.config` has `dash_token_sha256` seeded for the Master Admin key (plaintext delivered to owner, not stored in repo).
 - **MT5 EA**:
-  - Repo `mt5/PortfolioMonitor.mq5` is **v1.14** (`#property version "1.14"`, adds `InpMagicGroups` magic-range consolidation on top of v1.13 dashboard-saved strategy names; compiles with 0 errors / 0 warnings in MetaEditor64; not yet copied/compiled on live VPS terminal).
+  - Repo `mt5/PortfolioMonitor.mq5` is **v1.15** (`#property version "1.15"`, compact vital hourly Telegram report with `InpHourlyDetailed` fallback + v1.14 `InpMagicGroups` + v1.13 dashboard-saved strategy names; compiles with 0 errors / 0 warnings in MetaEditor64; not yet copied/compiled on live VPS terminal).
   - Owner confirmed compiling EA v1.13 on their live terminal (`2026-12-04 IST`); live DB (`2026-12-03T20:53 UTC`) shows active account **`35911237`** (`Hrithik 162k`, `VantageMarkets-Live 21`) uploading cleanly with 6 attached EAs on `XAUUSD.sc` and no empty names (`schema_v = "1"`, `0` `strategy_names` rows yet, `13` of `20` strategies unidentified). Local PC folder `C:\Users\Anubrata R\AppData\Roaming\MetaQuotes\Terminal\D0E8209F77C8CF37AD8BF550E51FF075\MQL5\Experts\PortfolioMonitor.mq5` still holds the `v1.10` copy if that terminal is also used.
 
 ---
