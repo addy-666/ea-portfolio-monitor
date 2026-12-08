@@ -33,6 +33,7 @@ One MT5 expert advisor that watches **every** EA on a trading account, plus a mu
 | `dashboard/` | Static dashboard: plain HTML/CSS/JS (`index.html`, `styles.css`, `js/`), no build step, no dependencies |
 | `scripts/new-tokens.sh` | Generates or rotates the Master Admin dashboard key (and optionally an account ingest token) |
 | `scripts/serve-dashboard.sh` | Opens the dashboard on http://localhost:8080 |
+| `scripts/update-mt5-terminals.bat` | Compiles `mt5/*.mq5` once (when needed) and copies `.mq5` + `.ex5` to all detected Windows MT5 terminals |
 | `tools/` | Local mocks for developing the dashboard and functions without a backend |
 | `AGENT_CONTEXT.md` | Full engineering hand-over (give this to another AI agent or developer) |
 | `CHANGELOG.md` | History of every change and deployment, and what is live vs. only in the repo |
@@ -76,7 +77,7 @@ If `db push` fails on `pg_cron`, enable the extension under **Database → Exten
    For a group, add the bot to the group and use the group's (negative) id.
 
 ### 4. MT5 (on the VPS)
-1. Copy `mt5/PortfolioMonitor.mq5` to `MQL5/Experts/` (`File → Open Data Folder`), then compile it in MetaEditor (`F7`).
+1. Run `scripts\update-mt5-terminals.bat` on Windows (double-click or CLI) to compile `mt5/PortfolioMonitor.mq5` and copy `.mq5` + `.ex5` into every detected MT5 terminal (`%APPDATA%\MetaQuotes\Terminal\*\MQL5\Experts\` + portable folders), **or** copy `mt5/PortfolioMonitor.mq5` manually to `MQL5/Experts/` (`File → Open Data Folder`) and compile in MetaEditor (`F7`).
 2. **Tools → Options → Expert Advisors → Allow WebRequest for listed URL**, and add:
    - `https://api.telegram.org`
    - `https://nliyfpizsvrypakkiart.supabase.co` (or your own `https://<project-ref>.supabase.co`)
@@ -127,7 +128,7 @@ Only run **one** monitor per account, in the same terminal as the EAs, because t
 - Plaintext tokens are never committed to git or stored in the database (only SHA-256 hashes + short prefixes). Use **Log out** on shared machines.
 
 ## Updating
-- EA: replace `PortfolioMonitor.mq5`, compile, and the attached instance restarts by itself. State is kept in SQLite.
+- EA: pull/update `mt5/PortfolioMonitor.mq5` and run `scripts\update-mt5-terminals.bat` (or replace & compile manually in MetaEditor); attached instances reload while keeping SQLite state.
 - Backend: `supabase db push` and `supabase functions deploy <name> --no-verify-jwt`.
 - Dashboard: push to `main` (Vercel redeploys).
 
