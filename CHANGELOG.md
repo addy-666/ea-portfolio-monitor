@@ -21,18 +21,26 @@ Every change to this project is recorded here, newest first. Read this together 
 
 | Part | Repo | Live |
 |---|---|---|
-| EA `mt5/PortfolioMonitor.mq5` | v1.15 (compact vital hourly Telegram report + `InpHourlyDetailed` toggle, builds on v1.14 `InpMagicGroups`; compiles, 0 errors / 0 warnings) | **v1.13 on live VPS terminal** (`v1.14`–`v1.15` remain pending VPS deploy; checked 2026-12-08T07:38 UTC: account `35911237` online with 3 EAs on `XAUUSD.sc`). **All 3 local PC terminals** (`A95F0688...`, `D0E8209F...`, `E67EB8BA...`) updated to **v1.15** via `scripts/update-mt5-terminals.bat`. |
+| EA `mt5/PortfolioMonitor.mq5` | v1.16 (change-triggered + open-position-gated Telegram updates + v1.15 compact vital report + v1.14 `InpMagicGroups`; compiles, 0 errors / 0 warnings) | **v1.13 on live VPS terminal** (`v1.14`–`v1.16` remain pending VPS deploy; checked 2026-12-08T07:38 UTC: account `35911237` online with 3 EAs on `XAUUSD.sc`). **All 3 local PC terminals** (`A95F0688...`, `D0E8209F...`, `E67EB8BA...`) updated to **v1.16** via `scripts/update-mt5-terminals.bat`. |
 | Migrations | 0001-0010 | **0001-0010 applied** (see deployment log; 0002 superseded by 0004) |
 | `ingest` edge function | v1.5 code (returns `names`) | deploy **v4** (v1.5 code, 2026-12-01 19:14 UTC) |
 | `dash` edge function | v1.8 code (`get_trade_summary`, `hideBalances` gross redaction) | deploy **v6** (v1.8 code, 2026-12-03 21:45 UTC) |
 | `admin` edge function | v1.7 code (`change_admin_key`, cache refresh) | deploy **v5** (v1.7 code, 2026-12-03 21:34 UTC) |
 | Dashboard `dashboard/` | **Revamped UI & analytics (repo only)** — Precision Quant Terminal theme, 4 workspace views, Day-of-Week & Weekly charts, Strategy Inspector drawer, Activity filters & mobile cards, custom confirm dialogs & toasts | Vercel production `dpl_2QESbfHCsjKjEKgcnDAnZCcTcBRp` = **v1.8** (2026-12-03 21:52 UTC) at `ea-portfolio-monitor.vercel.app`. Rollback candidate: `dpl_GTARWAwvgzs1r1T1dTw4RpMWHdha` (v1.7). |
 | Offline watchdog | `pm-watchdog` cron job in 0007 | **running** every 2 min (`last_run` 2026-12-03T20:52 UTC); account `35911237` recorded online (`watch: true`). **Telegram not set up yet** (`telegram_configured: false`): the owner must save the bot token + chat id in Admin > Offline watchdog and send a test message. Until then outages only appear in the dashboard alerts. |
-| Git | branch `main` (v1.0-v1.8 + EA v1.15) | `origin` → `https://github.com/addy-666/ea-portfolio-monitor.git` (`main`) |
+| Git | branch `main` (v1.0-v1.8 + EA v1.16) | `origin` → `https://github.com/addy-666/ea-portfolio-monitor.git` (`main`) |
 
 ---
 
 ## [Unreleased]
+
+### EA v1.16 - change-based & open-position-gated Telegram updates (repo only)
+- **Why:** Fixed hourly updates sent identical empty reports into the group whenever the account was flat with no open positions or recent trades.
+- **Changed (`mt5/PortfolioMonitor.mq5`):**
+  - Added `InpStatusOnChange` (default `true`) and `InpSkipFlatReports` (default `true`), plus updated `InpReportEveryMin` (`60`, periodic check-ins while positions remain open; set `0` for change-only).
+  - Tracked open position signature `g_tgSig` and closed-position count `g_tgClosed` (seeded cleanly once `g_histOk && !g_dirty` via `g_tgSeeded`), sending a single batched status update 10 s after open/close changes settle (max 30 s cap under rapid grid orders) and resetting `g_lastSlot` to prevent duplicate back-to-back sends.
+  - Gated startup and periodic clock reports on `!InpSkipFlatReports || g_oN > 0`, eliminating flat-account idle spam while preserving Daily/Weekly/Monthly reports and critical alerts.
+- **Verified:** Compiled `mt5/PortfolioMonitor.mq5` via `scripts/update-mt5-terminals.bat` -> `0 errors, 0 warnings` (`22819 ms`); deployed `.mq5` + `.ex5` cleanly to all 3 local PC MT5 terminals (`Updated: 3, Failed: 0`). Not yet copied/compiled on the live VPS terminal.
 
 ### Dashboard UI/UX & Analytics Revamp (repo only)
 - **Why:** Replace the single long vertical stack with a clutter-free, responsive, dark-first Precision Quant Terminal control panel while surfacing unused account margin telemetry, weekday/weekly performance analytics, and cleaner Activity & Admin controls.

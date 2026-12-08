@@ -7,7 +7,7 @@
 > **[CHANGELOG.md](CHANGELOG.md) is the history**: every change, every deployment (with IDs), and the
 > *Current state* table of what is in the repo vs. live. Read it next, and add an entry for every change you make.
 
-Last updated: 2026-12-09 (v1.1-v1.8 live on Supabase & Vercel; EA v1.15 compact hourly Telegram + v1.14 `InpMagicGroups` in repo pending VPS compile).
+Last updated: 2026-12-09 (v1.1-v1.8 live on Supabase & Vercel; EA v1.16 change/open-position Telegram gating + v1.15 compact reports + v1.14 `InpMagicGroups` in repo pending VPS compile).
 
 ---
 
@@ -59,7 +59,7 @@ Design decisions and the reasons for them:
 
 | Path | Purpose |
 |---|---|
-| `mt5/PortfolioMonitor.mq5` | The monitor EA (v1.15). Single file (~2,130 lines); only include is `<Generic\HashMap.mqh>` (MT5 standard library). |
+| `mt5/PortfolioMonitor.mq5` | The monitor EA (v1.16). Single file (~2,160 lines); only include is `<Generic\HashMap.mqh>` (MT5 standard library). |
 | `supabase/migrations/20261109000001_init.sql` | Base tables (`config`, `accounts`, `live_state`, `equity_points`, `strategy_points`, `trades`, `alerts`), indexes, RLS, and query functions `get_equity`, `get_strategy_curve`, `get_daily`, `get_period_stats` (execute granted to `service_role` only). |
 | `supabase/migrations/20261109000002_retention.sql` | Initial retention draft (superseded by `20261130000004_retention_fix.sql`). |
 | `supabase/migrations/20261130000003_multi_account_shares.sql` | Adds `accounts.label`, `account_tokens`, `share_links`, retention `ts` indexes, `REVOKE ALL` on tables, and `greatest(1, p_bucket)` guards on curve RPCs. |
@@ -92,8 +92,10 @@ Design decisions and the reasons for them:
 |---|---|---|---|
 | Telegram | `InpTgToken` | "" | Bot token (BotFather). Empty means Telegram is off. |
 | | `InpTgChatId` | "" | Chat ID (user, group or channel). |
-| | `InpReportEveryMin` | 60 | Status report interval, aligned to the clock in the display time zone (0 = off). |
-| | `InpHourlyDetailed` | false | Hourly Telegram mode: `false` = compact vital summary (`Day (trades) / Wk / Mo`); `true` = legacy full report (v1.15). |
+| | `InpStatusOnChange` | true | Send status update when positions open or close (10 s settled / 30 s max batch, v1.16). |
+| | `InpReportEveryMin` | 60 | Periodic status interval in display time zone (only when open if `InpSkipFlatReports = true`; 0 = change-only). |
+| | `InpSkipFlatReports` | true | Skip startup/periodic Telegram status reports when `0` positions are open (v1.16). |
+| | `InpHourlyDetailed` | false | Status Telegram format: `false` = compact vital summary (`Today (trades) / Wk / Mo`); `true` = legacy full report (v1.15). |
 | | `InpTzOffsetMin` | 330 | Display time zone vs GMT (IST). Used only for display and report scheduling. |
 | | `InpDailyReport` / `InpWeeklyReport` / `InpMonthlyReport` | true | Period reports at broker rollover. |
 | | `InpMsgOnClose` | false | One message per close burst per strategy (grids would be noisy). |
@@ -261,8 +263,8 @@ Header `x-dash-token` accepts **ONLY** the Master Admin key (`share_links` token
   - API base: `https://nliyfpizsvrypakkiart.supabase.co/functions/v1`.
   - `public.config` has `dash_token_sha256` seeded for the Master Admin key (plaintext delivered to owner, not stored in repo).
 - **MT5 EA**:
-  - Repo `mt5/PortfolioMonitor.mq5` is **v1.15** (`#property version "1.15"`, compact vital hourly Telegram report with `InpHourlyDetailed` fallback + v1.14 `InpMagicGroups` + v1.13 dashboard-saved strategy names; compiles with 0 errors / 0 warnings in MetaEditor64; not yet copied/compiled on live VPS terminal).
-  - Owner confirmed compiling EA v1.13 on their live terminal (`2026-12-04 IST`); live DB (`2026-12-08T07:38 UTC`) shows active account **`35911237`** (`Hrithik 162k`, `VantageMarkets-Live 21`) uploading cleanly with 3 attached EAs on `XAUUSD.sc` (`schema_v = "1"`, `0` `strategy_names` rows yet, `12` of `22` strategies unidentified). Local PC MT5 terminals (`A95F0688...`, `D0E8209F...`, `E67EB8BA...`) were all updated to **v1.15** using `scripts/update-mt5-terminals.bat`.
+  - Repo `mt5/PortfolioMonitor.mq5` is **v1.16** (`#property version "1.16"`, change-triggered + open-position-gated Telegram updates + v1.15 compact vital reports + v1.14 `InpMagicGroups` + v1.13 dashboard-saved strategy names; compiles with 0 errors / 0 warnings in MetaEditor64; not yet copied/compiled on live VPS terminal).
+  - Owner confirmed compiling EA v1.13 on their live terminal (`2026-12-04 IST`); live DB (`2026-12-08T07:38 UTC`) shows active account **`35911237`** (`Hrithik 162k`, `VantageMarkets-Live 21`) uploading cleanly with 3 attached EAs on `XAUUSD.sc` (`schema_v = "1"`, `0` `strategy_names` rows yet, `12` of `22` strategies unidentified). Local PC MT5 terminals (`A95F0688...`, `D0E8209F...`, `E67EB8BA...`) were all updated to **v1.16** using `scripts/update-mt5-terminals.bat`.
 
 ---
 
@@ -285,7 +287,7 @@ Header `x-dash-token` accepts **ONLY** the Master Admin key (`share_links` token
 ---
 
 ## 11. Known limitations and open items
-- **Live VPS EA update**: Repo `mt5/PortfolioMonitor.mq5` is **v1.15** (and all 3 local PC MT5 terminals are updated to v1.15), while the live VPS terminal (`#35911237`) still runs **v1.13** until updated on the VPS.
+- **Live VPS EA update**: Repo `mt5/PortfolioMonitor.mq5` is **v1.16** (and all 3 local PC MT5 terminals are updated to v1.16), while the live VPS terminal (`#35911237`) still runs **v1.13** until updated on the VPS.
 - **Name the 13 unidentified strategies** on `#35911237` (`0` `strategy_names` rows saved yet) using **Name it** in the live dashboard, picking the EA from the list rather than typing a mismatched custom name.
 - **Offline watchdog Telegram setup**: migration `0007`, `admin` v5, dashboard `dpl_2QESbfHCsjKjEKgcnDAnZCcTcBRp`, and cron `pm-watchdog` are live (`telegram_configured: false`). **Owner still has to** save the Telegram bot token + chat id in Admin > Offline watchdog and press *Send test message*; until then outages only reach the dashboard alerts. See CHANGELOG [v1.4].
 - `delete_account` deletes table by table (not one transaction). A failure part-way returns the failing table name; running the delete again finishes it. An EA still pushing within the 15 s token cache can recreate a fresh account row; disable its token first if that matters.

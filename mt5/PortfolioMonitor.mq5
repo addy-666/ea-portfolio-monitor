@@ -17,7 +17,7 @@
 //|     https://nliyfpizsvrypakkiart.supabase.co                     |
 //+------------------------------------------------------------------+
 #property copyright   "EA Portfolio Monitor"
-#property version     "1.15"
+#property version     "1.16"
 #property description "Attach to ONE chart. Auto-discovers every EA on this account,"
 #property description "tracks performance, sends Telegram reports/alerts and feeds the web dashboard."
 
@@ -27,8 +27,10 @@
 input group "=== Telegram ==="
 input string InpTgToken        = "";     // Bot token (from @BotFather)
 input string InpTgChatId       = "";     // Chat ID (user / group / channel)
-input int    InpReportEveryMin = 60;     // Status report every N minutes (0 = off, clock aligned)
-input bool   InpHourlyDetailed = false;  // Hourly Telegram: full detailed report (false = vital summary only)
+input bool   InpStatusOnChange = true;   // Send status update when positions open or close (10s batched)
+input int    InpReportEveryMin = 60;     // Status update every N minutes while open (0 = change-only)
+input bool   InpSkipFlatReports = true;  // Skip periodic/startup status when flat with 0 positions
+input bool   InpHourlyDetailed = false;  // Status report format: detailed (false = vital summary only)
 input int    InpTzOffsetMin    = 330;    // Your time zone vs GMT in minutes (IST = 330)
 input bool   InpDailyReport    = true;   // Daily close report (broker day)
 input bool   InpWeeklyReport   = true;   // Weekly report
@@ -163,6 +165,9 @@ bool     g_initDone = false, g_dirty = true;
 datetime g_lastRecalc = 0, g_ddHoldUntil = 0;
 datetime g_lastScan = 0, g_lastSave = 0, g_lastPanel = 0, g_lastPush = 0, g_lastSnapSave = 0, g_quietUntil = 0;
 long     g_lastSlot = 0, g_lastSnap5 = 0;
+long     g_tgSig = 0; int g_tgClosed = 0;
+bool     g_tgSeeded = false;
+datetime g_tgFirstChg = 0, g_tgLastChg = 0;
 datetime g_tradeCursor = 0;
 int      g_pushEvery = 60, g_pushFail = 0;
 bool     g_push4014 = false, g_tg4014 = false;
@@ -2060,9 +2065,10 @@ int StartMonitor()
    if(InpReportEveryMin > 0) g_lastSlot = (long)LocalNow() / (InpReportEveryMin * 60);
 
    int nStrat = 0; for(int s = 0; s < g_nS; s++) if(g_S[s].magic != 0) nStrat++;
+   g_tgSig = g_posSig; g_tgClosed = g_nc; g_tgSeeded = g_histOk; g_tgFirstChg = 0; g_tgLastChg = 0;
    QueueTg(E_OK + " <b>Portfolio monitor started</b> · " + LocalStr() + "\n" + IntegerToString(g_aN) + " EA chart(s) found, " +
            IntegerToString(nStrat) + " strateg" + (nStrat == 1 ? "y" : "ies") + " in history, " + IntegerToString(g_nd) + " deals loaded.");
-   QueueTg(BuildStatus());
+   if(!InpSkipFlatReports || g_oN > 0) QueueTg(BuildStatus());
 
    EventSetTimer(1);
    if(InpShowPanel) DrawPanel();
@@ -2105,10 +2111,33 @@ void OnTimer()
    {
       if(InpMsgOnClose) ProcessDeals(); else ArrayResize(g_pendDeals, 0);
    }
-   if(InpReportEveryMin > 0)
+   long slot = (InpReportEveryMin > 0) ? (long)LocalNow() / (InpReportEveryMin * 60) : 0;
+   if(InpStatusOnChange)
    {
-      long slot = (long)LocalNow() / (InpReportEveryMin * 60);
-      if(slot != g_lastSlot) { g_lastSlot = slot; QueueTg(BuildStatus()); }
+      if(!g_tgSeeded)
+      {
+         if(g_histOk && !g_dirty) { g_tgSig = g_posSig; g_tgClosed = g_nc; g_tgSeeded = true; }
+      }
+      else
+      {
+         if((g_posSig != g_tgSig || g_nc != g_tgClosed) && !g_dirty)
+         {
+            if(g_tgFirstChg == 0) g_tgFirstChg = nowL;
+            g_tgLastChg = nowL;
+            g_tgSig = g_posSig; g_tgClosed = g_nc;
+         }
+         if(g_tgFirstChg > 0 && !g_dirty && (nowL - g_tgLastChg >= 10 || nowL - g_tgFirstChg >= 30))
+         {
+            g_tgFirstChg = 0; g_tgLastChg = 0;
+            if(InpReportEveryMin > 0) g_lastSlot = slot;   // avoid immediate back-to-back periodic send
+            QueueTg(BuildStatus());
+         }
+      }
+   }
+   if(InpReportEveryMin > 0 && slot != g_lastSlot)
+   {
+      g_lastSlot = slot;
+      if(!InpSkipFlatReports || g_oN > 0) QueueTg(BuildStatus());
    }
    ProcessTg();
    Push();
