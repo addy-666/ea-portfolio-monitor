@@ -2,9 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>EA Portfolio Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="config.js"></script>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -13,14 +16,14 @@
 <div id="login" class="login-wrap hide">
   <form class="login" id="loginForm" novalidate>
     <div class="login-brand">
-      <div class="login-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/>
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-7"/>
         </svg>
       </div>
       <div>
         <h1>EA Portfolio Monitor</h1>
-        <div class="muted small">Live MT5 strategy performance &amp; drawdown monitor</div>
+        <div class="muted small">Institutional MT5 Strategy &amp; Risk Control Panel</div>
       </div>
     </div>
 
@@ -31,7 +34,7 @@
     </div>
     <div class="login-hint hide" id="kCaps">Caps Lock is on</div>
 
-    <button type="submit" class="btn pri login-go" id="kGo">Open dashboard</button>
+    <button type="submit" class="btn pri login-go" id="kGo">Open Control Panel</button>
     <div class="err" id="kErr" role="alert"></div>
 
     <details class="login-adv" id="kAdv">
@@ -46,153 +49,419 @@
       </div>
     </details>
 
-    <div class="login-foot muted small">Keys stay only in this browser. Read-only viewers can open a <span class="mono">#share=</span> URL directly.</div>
+    <div class="login-foot muted small">Keys remain only in this browser. Read-only viewers can open a <span class="mono">#share=</span> URL directly.</div>
   </form>
 </div>
 
-<div id="app" class="wrap hide">
+<div id="app" class="app-shell hide">
   <header class="topbar">
-    <div class="brand">
-      <h1>EA Portfolio Monitor</h1>
-      <details class="acct-sw" id="acctSw">
-        <summary class="acct-btn" id="acctBtn" title="Switch account" aria-haspopup="listbox">
-          <span class="dot" id="acctDot"></span>
-          <span class="acct-main"><b id="acctName">-</b><span class="acct-line" id="acctLine"></span></span>
-          <span class="acct-caret" aria-hidden="true">&#9662;</span>
-        </summary>
-        <div class="acct-pop" id="acctPop">
-          <div class="acct-pop-hd"><b>Accounts</b><span class="muted small" id="acctCount"></span></div>
-          <input type="search" id="acctQ" class="hide" placeholder="Search login, label or broker" aria-label="Search accounts">
-          <div class="acct-list" id="acctList" role="listbox" aria-label="Accounts"></div>
-          <div class="acct-pop-ft" id="acctFoot"></div>
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <div class="brand-lockup">
+          <div class="brand-mark sm" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-7"/>
+            </svg>
+          </div>
+          <span class="brand-title">EA Monitor</span>
         </div>
-      </details>
-    </div>
-    <div class="chips">
-      <span class="chip" id="liveChip"><span class="dot"></span><span>-</span></span>
-      <span class="chip" id="connChip"></span>
-      <span class="chip" id="algoChip"></span>
-      <span class="chip hide" id="shareChip"></span>
-      <span class="chip hide" id="redactChip">Balances hidden</span>
-    </div>
-    <div class="spacer"></div>
-    <div class="controls">
-      <div class="seg" id="ranges" role="group" aria-label="Range">
-        <button data-r="1d">1D</button><button data-r="7d">7D</button><button data-r="30d">30D</button>
-        <button data-r="90d">90D</button><button data-r="365d">1Y</button><button data-r="all">All</button>
+
+        <div class="acct-group">
+          <details class="acct-sw" id="acctSw">
+            <summary class="acct-btn" id="acctBtn" title="Switch account" aria-haspopup="listbox">
+              <span class="dot pulse" id="acctDot"></span>
+              <span class="acct-main"><b id="acctName">-</b><span class="acct-line" id="acctLine"></span></span>
+              <svg class="acct-caret" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+            </summary>
+            <div class="acct-pop" id="acctPop">
+              <div class="acct-pop-hd"><b>MT5 Accounts</b><span class="muted small" id="acctCount"></span></div>
+              <div id="acctPortSummary" class="acct-port-summary hide"></div>
+              <input type="search" id="acctQ" class="hide" placeholder="Search login, label or broker" aria-label="Search accounts">
+              <div class="acct-list" id="acctList" role="listbox" aria-label="Accounts"></div>
+              <div class="acct-pop-ft" id="acctFoot"></div>
+            </div>
+          </details>
+          <button type="button" class="btn icon acct-edit-btn hide" id="acctRenameBtn" title="Rename account label" aria-label="Rename account label">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          </button>
+        </div>
+
+        <div class="chips" id="statusChips">
+          <span class="chip" id="liveChip"><span class="dot"></span><span>-</span></span>
+          <span class="chip" id="connChip"></span>
+          <span class="chip" id="algoChip"></span>
+          <span class="chip chip-share hide" id="shareChip"></span>
+          <span class="chip chip-priv hide" id="redactChip">Balances hidden</span>
+        </div>
       </div>
-      <button class="btn icon" id="refreshBtn" title="Refresh now" aria-label="Refresh now">&#x21bb;</button>
-      <details class="menu hide" id="privMenu">
-        <summary class="btn" title="Hide figures on this screen (enforced by the server)">Privacy</summary>
-        <div class="menu-pop" role="group" aria-label="Privacy">
-          <label class="chk"><input type="checkbox" id="privBal"> Hide balances, $ &amp; lots</label>
-          <label class="chk"><input type="checkbox" id="privName"> Hide account holder name</label>
-          <div class="muted small">Same server-side redaction a share link gets. Saved in this browser.</div>
+
+      <div class="topbar-right">
+        <div class="seg range-seg" id="ranges" role="group" aria-label="Date range">
+          <button type="button" data-r="1d">1D</button><button type="button" data-r="7d">7D</button><button type="button" data-r="30d">30D</button>
+          <button type="button" data-r="90d">90D</button><button type="button" data-r="365d">1Y</button><button type="button" data-r="all">All</button>
         </div>
-      </details>
-      <button class="btn hide" id="adminBtn">Admin</button>
-      <button class="btn" id="themeBtn" title="Toggle light / dark">Theme</button>
-      <button class="btn" id="logoutBtn">Log out</button>
+
+        <div class="refresh-cluster" title="Auto-refresh interval">
+          <button type="button" class="btn icon" id="refreshBtn" title="Refresh now (R)" aria-label="Refresh now">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          </button>
+          <button type="button" class="btn icon-sm" id="pauseBtn" title="Pause auto-refresh" aria-pressed="false" aria-label="Pause auto-refresh">
+            <span class="mono" id="refreshCountdown">30s</span>
+          </button>
+        </div>
+
+        <div class="util-actions" id="utilActions">
+          <details class="menu hide" id="privMenu">
+            <summary class="btn sm-ico" title="Server-side privacy redaction">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              <span id="privLbl">Privacy</span>
+            </summary>
+            <div class="menu-pop" role="group" aria-label="Privacy">
+              <label class="chk"><input type="checkbox" id="privBal"> Hide balances, $ &amp; lots</label>
+              <label class="chk"><input type="checkbox" id="privName"> Hide account holder name</label>
+              <div class="muted small">Enforced server-side, identical to a share link. Saved in this browser.</div>
+            </div>
+          </details>
+          <button type="button" class="btn sm-ico hide" id="adminBtn">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.65 0-1.25.4-1.51 1Z"/></svg>
+            <span>Admin</span>
+          </button>
+          <button type="button" class="btn icon" id="themeBtn" title="Toggle theme" aria-label="Toggle theme">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </button>
+          <button type="button" class="btn" id="logoutBtn">Log out</button>
+        </div>
+
+        <details class="menu mobile-more" id="mobileMore">
+          <summary class="btn icon" aria-label="More controls">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>
+          </summary>
+          <div class="menu-pop mobile-pop" id="mobilePop">
+            <div class="mobile-pop-chips" id="mobileChips"></div>
+            <div class="mobile-pop-actions">
+              <button type="button" class="btn hide" id="mAdminBtn">Admin Panel</button>
+              <button type="button" class="btn" id="mThemeBtn">Switch Theme</button>
+              <button type="button" class="btn danger" id="mLogoutBtn">Log out</button>
+            </div>
+            <div class="mobile-pop-priv hide" id="mPrivBox">
+              <div class="small muted">Privacy mode (server-side)</div>
+              <label class="chk"><input type="checkbox" id="mPrivBal"> Hide balances, $ &amp; lots</label>
+              <label class="chk"><input type="checkbox" id="mPrivName"> Hide holder name</label>
+            </div>
+          </div>
+        </details>
+      </div>
     </div>
+
+    <nav class="view-nav" id="viewTabs" role="tablist" aria-label="Dashboard sections">
+      <button type="button" class="vtab" role="tab" data-view="overview" aria-selected="true">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span>Overview</span>
+      </button>
+      <button type="button" class="vtab" role="tab" data-view="analytics" aria-selected="false">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7" rx="1"/><rect x="12" y="6" width="3" height="11" rx="1"/><rect x="17" y="13" width="3" height="4" rx="1"/></svg>
+        <span>Analytics</span>
+      </button>
+      <button type="button" class="vtab" role="tab" data-view="strategies" aria-selected="false">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><path d="m16.2 7.8 2.9-2.9"/><path d="M18 12h4"/><path d="m16.2 16.2 2.9 2.9"/><path d="M12 18v4"/><path d="m4.9 19.1 2.9-2.9"/><path d="M2 12h4"/><path d="m4.9 4.9 2.9 2.9"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>Strategies</span>
+        <span class="vbadge hide" id="tabStratBadge">0</span>
+      </button>
+      <button type="button" class="vtab" role="tab" data-view="activity" aria-selected="false">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span>Activity</span>
+        <span class="vbadge hide" id="tabActBadge">0</span>
+      </button>
+    </nav>
   </header>
 
-  <div id="statusBar" class="status hide" role="status" aria-live="polite"></div>
-  <div id="banners"></div>
-  <div class="kpis" id="kpis"></div>
+  <main class="wrap">
+    <div id="statusBar" class="status hide" role="status" aria-live="polite"></div>
+    <div id="selBar" class="sel-bar hide"></div>
+    <div id="banners"></div>
 
-  <div class="grid2">
-    <div class="card">
-      <h2 id="eqTitle">Account equity</h2><div class="sub" id="eqSub">Equity and balance over the selected range</div>
-      <div class="legend" id="eqLegend"></div>
-      <div class="chart" id="eqChart"></div>
-    </div>
-    <div class="card">
-      <h2>Exposure by symbol</h2><div class="sub" id="expSub">Open lots across all strategies</div>
-      <div class="tw" id="exposure"></div>
-      <h2 style="margin-top:16px">EAs on charts</h2><div class="sub">Auto-discovered from the terminal</div>
-      <div class="tw" id="attached"></div>
-    </div>
-  </div>
-
-  <div class="grid2e">
-    <div class="card">
-      <h2>Drawdown</h2><div class="sub">Equity below its running peak within the range, %, deposits &amp; withdrawals excluded</div>
-      <div class="chart" id="ddChart"></div>
-    </div>
-    <div class="card">
-      <h2>Daily closed P&amp;L</h2><div class="sub" id="dailySub">Per broker day, all strategies</div>
-      <div class="chart" id="dailyChart"></div>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="card-hd">
-      <div>
-        <h2>Strategies <span class="count" id="stratCount"></span></h2>
-        <div class="sub" id="stratSub">Live figures from the monitor. Range columns use closed trades in the selected range. Click a row for details.</div>
-      </div>
-      <div class="tools">
-        <div class="seg" id="stratCols" role="group" aria-label="Columns">
-          <button type="button" data-cols="overview">Overview</button><button type="button" data-cols="risk">Risk &amp; Stats</button><button type="button" data-cols="all">All</button>
+    <!-- ============================================================ OVERVIEW -->
+    <section class="view-panel" data-view-panel="overview">
+      <div class="grid2 ov-top">
+        <div class="card hero-card">
+          <div class="hero-header" id="heroHeader"></div>
+          <div class="hero-edge" id="heroEdge"></div>
+          <div class="hero-chart-hd">
+            <div><span class="hero-chart-title" id="eqTitle">Account equity</span> <span class="muted small" id="eqSub">Equity and balance over the selected range</span></div>
+            <div class="legend" id="eqLegend"></div>
+          </div>
+          <div class="chart" id="eqChart"></div>
         </div>
-        <input type="search" id="stratQ" placeholder="Search name, magic, symbol" aria-label="Search strategies">
-        <select id="stratStatus" aria-label="Filter by status">
-          <option value="all">All statuses</option>
-          <option value="active">Active (open or traded)</option>
-          <option value="RUNNING">Running</option>
-          <option value="unidentified">Not identified</option>
-          <option value="ORPHAN">Orphan</option>
-          <option value="STOPPED">Stopped</option>
-          <option value="MANUAL">Manual</option>
-        </select>
-        <button class="btn" id="stratCsv">Export CSV</button>
-      </div>
-    </div>
-    <div class="tw tbl-scroll"><table id="stratTbl"></table></div>
-  </div>
-
-  <div class="card">
-    <h2 id="curveTitle">Strategy P&amp;L curves</h2>
-    <div class="sub" id="curveSub">Change in closed + floating P&amp;L since the start of the range</div>
-    <div class="legend" id="curveLegend"></div>
-    <div class="chart" id="curveChart"></div>
-  </div>
-
-  <div class="card">
-    <div class="card-hd">
-      <div><h2>Open positions</h2><div class="sub" id="posSub"></div></div>
-      <div class="tools"><button class="btn" id="posCsv">Export CSV</button></div>
-    </div>
-    <div class="tw tbl-scroll"><table id="posTbl"></table></div>
-  </div>
-
-  <div class="grid2">
-    <div class="card">
-      <div class="card-hd">
-        <div><h2>Closed trades</h2><div class="sub" id="trSub"></div></div>
-        <div class="tools">
-          <button class="btn hide" id="trMore">Show all</button>
-          <button class="btn" id="trCsv">Export CSV</button>
+        <div class="card side-stack">
+          <div>
+            <div class="card-hd"><div><h2>Exposure by symbol</h2><div class="sub" id="expSub">Open lots across all strategies</div></div></div>
+            <div class="tw" id="exposure"></div>
+          </div>
+          <div class="side-divider"></div>
+          <div>
+            <div class="card-hd"><div><h2>EAs on charts</h2><div class="sub">Auto-discovered from terminal</div></div></div>
+            <div class="tw" id="attached"></div>
+          </div>
         </div>
       </div>
-      <div class="tw tbl-scroll" style="max-height:460px"><table id="trTbl"></table></div>
-    </div>
-    <div class="card">
-      <h2>Alerts</h2><div class="sub">Latest events from the monitor</div>
-      <div class="alerts" id="alerts"></div>
-    </div>
-  </div>
-  <div class="muted small" id="foot"></div>
+
+      <div class="health-strip hide" id="healthStrip"></div>
+
+      <div class="grid2e">
+        <div class="card">
+          <h2>Drawdown</h2>
+          <div class="sub">Equity below running peak within range, %, cash flows excluded</div>
+          <div class="chart" id="ddChart"></div>
+        </div>
+        <div class="card">
+          <h2>Daily closed P&amp;L</h2>
+          <div class="sub" id="dailySub">Per broker day, all strategies</div>
+          <div class="chart" id="dailyChart"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ ANALYTICS -->
+    <section class="view-panel hide" data-view-panel="analytics">
+      <div class="analytics-toolbar card compact-card">
+        <div class="at-left">
+          <div>
+            <h2>Performance Analytics</h2>
+            <div class="sub" style="margin-bottom:0">Weekday edge, weekly consistency, and strategy attribution</div>
+          </div>
+        </div>
+        <div class="at-right">
+          <label class="inline-ctl">
+            <span class="muted small">Strategy</span>
+            <select id="anStratSel" aria-label="Filter analytics by strategy">
+              <option value="all">All strategies</option>
+            </select>
+          </label>
+          <div class="seg" id="anWindow" role="group" aria-label="Analytics window">
+            <button type="button" data-win="range">Selected range</button>
+            <button type="button" data-win="loaded">All loaded (120d+)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid2e">
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2>Net by weekday</h2>
+              <div class="sub" id="dowSub">Closed P&amp;L breakdown by broker weekday</div>
+            </div>
+            <div class="tools">
+              <div class="seg" id="dowMetric" role="group" aria-label="Weekday metric">
+                <button type="button" data-m="total">Total P&amp;L</button>
+                <button type="button" data-m="avg">Avg / Day</button>
+              </div>
+            </div>
+          </div>
+          <div class="mini-kpis" id="dowKpis"></div>
+          <div id="dowDiverging" class="div-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2>Weekly Performance</h2>
+              <div class="sub" id="wkSub">Closed P&amp;L grouped by broker week (Mon–Sun)</div>
+            </div>
+          </div>
+          <div class="mini-kpis" id="wkKpis"></div>
+          <div class="chart" id="wkChart"></div>
+          <div class="tw" id="wkTbl" style="margin-top:12px;max-height:240px"></div>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2 id="curveTitle">Strategy P&amp;L curves</h2>
+              <div class="sub" id="curveSub">Change in closed + floating P&amp;L since the start of the range · click legend to toggle</div>
+            </div>
+            <div class="tools">
+              <button type="button" class="btn sm hide" id="curveResetBtn">Show all curves</button>
+            </div>
+          </div>
+          <div class="legend interactive" id="curveLegend"></div>
+          <div class="chart" id="curveChart"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2>Net by strategy</h2>
+              <div class="sub" id="contribSub">Closed P&amp;L contribution in range</div>
+            </div>
+          </div>
+          <div id="contribChart" class="div-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ STRATEGIES -->
+    <section class="view-panel hide" data-view-panel="strategies">
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2>Strategies <span class="count" id="stratCount"></span></h2>
+            <div class="sub" id="stratSub">Live figures from the monitor. Click any row to open the Strategy Inspector drawer.</div>
+          </div>
+          <div class="tools">
+            <div class="seg" id="stratCols" role="group" aria-label="Columns">
+              <button type="button" data-cols="overview">Overview</button><button type="button" data-cols="risk">Risk &amp; Stats</button><button type="button" data-cols="all">All</button>
+            </div>
+            <input type="search" id="stratQ" placeholder="Search name, magic, symbol (/)" aria-label="Search strategies">
+            <select id="stratStatus" aria-label="Filter by status">
+              <option value="all">All statuses</option>
+              <option value="active">Active (open or traded)</option>
+              <option value="RUNNING">Running</option>
+              <option value="unidentified">Not identified</option>
+              <option value="ORPHAN">Orphan</option>
+              <option value="STOPPED">Stopped</option>
+              <option value="MANUAL">Manual</option>
+            </select>
+            <button type="button" class="btn" id="stratCsv">Export CSV</button>
+          </div>
+        </div>
+        <div class="tw tbl-scroll"><table id="stratTbl"></table></div>
+      </div>
+    </section>
+
+    <!-- ============================================================ ACTIVITY -->
+    <section class="view-panel hide" data-view-panel="activity">
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2>Open Positions <span class="count" id="posCountBadge">0</span></h2>
+            <div class="sub" id="posSub"></div>
+          </div>
+          <div class="tools">
+            <input type="search" id="posQ" placeholder="Search symbol, strategy, ticket" aria-label="Search open positions">
+            <select id="posSide" aria-label="Filter position side">
+              <option value="all">All sides</option>
+              <option value="BUY">BUY only</option>
+              <option value="SELL">SELL only</option>
+            </select>
+            <select id="posStrat" aria-label="Filter positions by strategy">
+              <option value="all">All strategies</option>
+            </select>
+            <button type="button" class="btn" id="posNoSl" aria-pressed="false" title="Show positions without Stop Loss">No SL only</button>
+            <button type="button" class="btn" id="posCsv">Export CSV</button>
+          </div>
+        </div>
+        <div class="mini-kpis" id="posSummary"></div>
+        <div class="tw tbl-scroll desktop-tbl"><table id="posTbl"></table></div>
+        <div class="mobile-cards" id="posCards"></div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2>Closed Trades <span class="count" id="trCountBadge">0</span></h2>
+              <div class="sub" id="trSub"></div>
+            </div>
+            <div class="tools">
+              <input type="search" id="trQ" placeholder="Search symbol, strategy" aria-label="Search closed trades">
+              <select id="trRes" aria-label="Filter trade result">
+                <option value="all">All outcomes</option>
+                <option value="win">Winners</option>
+                <option value="loss">Losers</option>
+              </select>
+              <select id="trSide" aria-label="Filter trade side">
+                <option value="all">All sides</option>
+                <option value="BUY">BUY</option>
+                <option value="SELL">SELL</option>
+              </select>
+              <select id="trStrat" aria-label="Filter trades by strategy">
+                <option value="all">All strategies</option>
+              </select>
+              <button type="button" class="btn hide" id="trMore">Show all</button>
+              <button type="button" class="btn" id="trCsv">Export CSV</button>
+            </div>
+          </div>
+          <div class="mini-kpis" id="trSummary"></div>
+          <div class="tw tbl-scroll desktop-tbl" style="max-height:480px"><table id="trTbl"></table></div>
+          <div class="mobile-cards" id="trCards"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2>Alerts &amp; Events <span class="count" id="alCountBadge">0</span></h2>
+              <div class="sub">Terminal, watchdog, and EA notifications</div>
+            </div>
+            <div class="tools">
+              <div class="seg" id="alLevel" role="group" aria-label="Filter alerts by level">
+                <button type="button" data-lvl="all" aria-pressed="true">All</button>
+                <button type="button" data-lvl="crit">Critical</button>
+                <button type="button" data-lvl="warn">Warn</button>
+                <button type="button" data-lvl="info">Info</button>
+              </div>
+              <input type="search" id="alQ" placeholder="Filter alerts" aria-label="Search alerts" style="width:150px">
+            </div>
+          </div>
+          <div class="alerts" id="alerts"></div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="foot muted small" id="foot"></footer>
+  </main>
 </div>
 
+<!-- ============================================================ STRATEGY INSPECTOR DRAWER -->
+<div id="inspBg" class="drawer-bg hide" role="dialog" aria-modal="true" aria-labelledby="inspTitle">
+  <aside class="drawer" id="inspPanel">
+    <div class="drawer-hd">
+      <div class="drawer-title-wrap">
+        <div class="drawer-kicker" id="inspBadges"></div>
+        <h2 id="inspTitle">Strategy Inspector</h2>
+        <div class="sub" id="inspSub"></div>
+      </div>
+      <div class="drawer-actions">
+        <button type="button" class="btn sm hide" id="inspRenameBtn">Rename EA</button>
+        <button type="button" class="btn sm pri" id="inspFilterBtn">Filter Dashboard</button>
+        <button type="button" class="btn sm" id="inspCloseBtn" aria-label="Close inspector">Close</button>
+      </div>
+    </div>
+    <div class="drawer-body">
+      <div class="insp-kpis" id="inspKpis"></div>
+      <div class="card insp-card">
+        <h3>Strategy P&amp;L Curve (Range)</h3>
+        <div class="chart" id="inspCurve"></div>
+      </div>
+      <div class="card insp-card">
+        <h3>Risk &amp; Execution Telemetry</h3>
+        <div class="insp-grid" id="inspRiskGrid"></div>
+      </div>
+      <div class="card insp-card">
+        <h3>Open Positions</h3>
+        <div class="tw" id="inspPos"></div>
+      </div>
+      <div class="card insp-card">
+        <h3>Recent Closed Trades</h3>
+        <div class="tw" id="inspTrades"></div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- ============================================================ MASTER ADMIN MODAL -->
 <div id="adminModal" class="modal-bg hide" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
   <div class="modal">
     <div class="modal-hd">
-      <h2 id="adminTitle">Master Admin Panel</h2>
-      <span class="muted small">Per-account MT5 ingest tokens &amp; read-only share links</span>
+      <div>
+        <h2 id="adminTitle">Master Admin Control Center</h2>
+        <div class="muted small">Per-account MT5 ingest tokens, read-only share links, watchdog &amp; key rotation</div>
+      </div>
       <div class="spacer"></div>
-      <button class="btn" id="adminRefreshBtn">Refresh</button>
-      <button class="btn" id="adminCloseBtn">Close</button>
+      <button type="button" class="btn" id="adminRefreshBtn">Refresh</button>
+      <button type="button" class="btn" id="adminCloseBtn">Close</button>
     </div>
     <div id="adminErr" class="banner hide"></div>
     <div id="adminSecretBox" class="secret-box hide"></div>
@@ -206,18 +475,18 @@
 
     <div class="card" data-adm-panel="tokens" style="margin-bottom:0">
       <h2>1. Per-account MT5 ingest tokens</h2>
-      <div class="sub">Each MT5 account gets its own isolated <span class="mono">x-ingest-token</span>. Account A's token cannot push data for Account B.</div>
+      <div class="sub">Each MT5 account receives an isolated <span class="mono">x-ingest-token</span>. Account A's token cannot push data for Account B.</div>
       <div class="rowf">
         <label>MT5 Account Login<input id="tokLogin" type="number" min="1" step="1" placeholder="e.g. 12345678"></label>
         <label>Label (optional)<input id="tokLabel" type="text" placeholder="e.g. Vantage Live 50k"></label>
-        <button class="btn pri" id="createTokBtn">Create ingest token</button>
+        <button type="button" class="btn pri" id="createTokBtn">Create ingest token</button>
       </div>
       <div class="tw" id="adminTokensTbl"></div>
     </div>
 
     <div class="card hide" data-adm-panel="shares" style="margin-bottom:0">
       <h2>2. Read-only share links</h2>
-      <div class="sub">Share 1 or multiple accounts with clients or friends. Balance, equity, and lot visibility is enforced server-side.</div>
+      <div class="sub">Share selected accounts with investors or peers. Balance, equity, lot, and holder-name redaction is enforced server-side.</div>
       <div class="rowf">
         <label>Share Label<input id="shrLabel" type="text" placeholder="e.g. Friend / Investor"></label>
         <label>Expires (days, optional)<input id="shrExp" type="number" min="1" max="3650" placeholder="Never"></label>
@@ -228,32 +497,32 @@
           <input id="shrShowName" type="checkbox"> Show account holder name
         </label>
       </div>
-      <div class="small muted" style="margin:-6px 0 8px">Both settings can be switched on or off later in the table below; viewers see the change on their next refresh.</div>
+      <div class="small muted" style="margin:-6px 0 8px">Visibility switches can be toggled live anytime in the table below.</div>
       <div class="small muted">Accounts included in this share link:</div>
       <div class="acct-picks" id="shrAccts"></div>
       <div class="rowf" style="margin-top:6px;">
         <label>Or add login manually<input id="shrManualLogin" type="number" min="1" step="1" placeholder="Optional MT5 login"></label>
-        <button class="btn pri" id="createShrBtn">Create share link</button>
+        <button type="button" class="btn pri" id="createShrBtn">Create share link</button>
       </div>
       <div class="tw" id="adminSharesTbl"></div>
     </div>
 
     <div class="card hide" data-adm-panel="watchdog" style="margin-bottom:0">
       <h2>3. Offline watchdog</h2>
-      <div class="sub">Runs on Supabase every 2 minutes, independent of the VPS. If an account stops uploading, it sends a Telegram alert, reminders while it stays down, and a message when it is back.</div>
+      <div class="sub">Runs on Supabase every 2 minutes, independent of the VPS. Sends Telegram alerts when an account stops pushing and upon recovery.</div>
       <div id="wdState" class="wd-state"></div>
       <div class="rowf">
-        <label>Alert after (minutes without upload)<input id="wdOff" type="number" min="3" max="1440" step="1"></label>
+        <label>Alert after (minutes offline)<input id="wdOff" type="number" min="3" max="1440" step="1"></label>
         <label>Remind every (minutes, 0 = off)<input id="wdRem" type="number" min="0" max="10080" step="1"></label>
-        <button class="btn" id="wdSaveBtn">Save timing</button>
-        <button class="btn" id="wdTestBtn">Send test message</button>
+        <button type="button" class="btn" id="wdSaveBtn">Save timing</button>
+        <button type="button" class="btn" id="wdTestBtn">Send test message</button>
       </div>
       <details id="wdTgBox" class="wd-tg">
-        <summary>Telegram bot <span class="muted small">(stored encrypted in Supabase Vault, never shown again)</span></summary>
-        <div class="rowf" style="margin-top:8px">
+        <summary>Telegram bot credentials <span class="muted small">(encrypted in Supabase Vault, write-only)</span></summary>
+        <div class="rowf" style="margin-top:10px">
           <label>Bot token<input id="wdTok" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:ABC..."></label>
           <label>Chat id<input id="wdChat" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. 123456789"></label>
-          <button class="btn pri" id="wdTgBtn">Save Telegram</button>
+          <button type="button" class="btn pri" id="wdTgBtn">Save Telegram</button>
         </div>
         <div class="small muted">Use the same bot and chat as the monitor EA. To replace them, enter both again.</div>
       </details>
@@ -268,24 +537,36 @@
       </div>
       <div class="card" style="margin-bottom:0">
         <h2>Master Admin password / key</h2>
-        <div class="sub">Change the login password or key for this dashboard. MT5 EA ingest tokens and read-only share links continue working unchanged.</div>
+        <div class="sub">Rotate your login password or key. Existing MT5 ingest tokens and read-only share links continue working unchanged.</div>
         <div class="rowf">
-          <label>Current key / password<input id="admCurKey" type="password" autocomplete="current-password" placeholder="Enter current key"></label>
-          <label>New password / key (10+ chars)<input id="admNewKey" type="password" autocomplete="new-password" placeholder="Custom password (or auto-generate)"></label>
+          <label>Current key / password
+            <span class="pw-mini">
+              <input id="admCurKey" type="password" autocomplete="current-password" placeholder="Enter current key">
+              <button type="button" class="btn sm" data-pw-toggle="admCurKey">Show</button>
+            </span>
+          </label>
+          <label>New password / key (10+ chars)
+            <span class="pw-mini">
+              <input id="admNewKey" type="password" autocomplete="new-password" placeholder="Custom password (or generate)">
+              <button type="button" class="btn sm" data-pw-toggle="admNewKey">Show</button>
+            </span>
+          </label>
           <button type="button" class="btn pri" id="admChangeKeyBtn">Update password</button>
           <button type="button" class="btn" id="admGenKeyBtn">Generate random key</button>
         </div>
+        <div class="small muted" id="admKeyStrength"></div>
       </div>
     </div>
   </div>
 </div>
 
+<!-- ============================================================ STRATEGY NAMING MODAL -->
 <div id="nameModal" class="modal-bg hide" role="dialog" aria-modal="true" aria-labelledby="nameTitle">
   <div class="modal modal-sm">
     <div class="modal-hd">
       <h2 id="nameTitle">Name strategy</h2>
       <div class="spacer"></div>
-      <button class="btn" id="nameClose">Close</button>
+      <button type="button" class="btn" id="nameClose">Close</button>
     </div>
     <div class="sub" id="nameInfo"></div>
     <div id="nameErr" class="banner hide"></div>
@@ -297,12 +578,59 @@
     </label>
     <div class="small muted" id="nameHint"></div>
     <div class="name-actions">
-      <button class="btn hide" id="nameReset" title="Forget this name and let the monitor detect it again">Back to automatic</button>
+      <button type="button" class="btn hide" id="nameReset" title="Forget this name and let the monitor detect it again">Back to automatic</button>
       <div class="spacer"></div>
-      <button class="btn pri" id="nameSave">Save name</button>
+      <button type="button" class="btn pri" id="nameSave">Save name</button>
     </div>
   </div>
 </div>
+
+<!-- ============================================================ RENAME ACCOUNT LABEL MODAL -->
+<div id="acctModal" class="modal-bg hide" role="dialog" aria-modal="true" aria-labelledby="acctModalTitle">
+  <div class="modal modal-xs">
+    <div class="modal-hd">
+      <h2 id="acctModalTitle">Rename account label</h2>
+      <div class="spacer"></div>
+      <button type="button" class="btn sm" id="acctModalClose">Close</button>
+    </div>
+    <div class="sub" id="acctModalSub"></div>
+    <div id="acctModalErr" class="banner hide"></div>
+    <div class="conf-input-wrap">
+      <label for="acctLabelInp">Friendly Label (optional, max 80 chars)</label>
+      <input id="acctLabelInp" type="text" maxlength="80" placeholder="e.g. Vantage Live 50k" autocomplete="off">
+    </div>
+    <div class="small muted">Shown in the header, account switcher, and footer. Does not affect MT5 ingest.</div>
+    <div class="name-actions">
+      <button type="button" class="btn hide" id="acctLabelClear">Clear label</button>
+      <div class="spacer"></div>
+      <button type="button" class="btn pri" id="acctLabelSave">Save label</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ CUSTOM CONFIRMATION MODAL -->
+<div id="confirmModal" class="modal-bg hide" role="dialog" aria-modal="true" aria-labelledby="confTitle">
+  <div class="modal modal-xs">
+    <div class="modal-hd">
+      <h2 id="confTitle">Confirm action</h2>
+      <div class="spacer"></div>
+      <button type="button" class="btn sm" id="confClose">Close</button>
+    </div>
+    <div class="conf-body" id="confBody"></div>
+    <div class="conf-input-wrap hide" id="confInputWrap">
+      <label for="confInput" id="confInputLabel"></label>
+      <input id="confInput" type="text" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="err small" id="confErr"></div>
+    <div class="conf-actions">
+      <button type="button" class="btn" id="confCancel">Cancel</button>
+      <button type="button" class="btn pri" id="confOk">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ TOAST STACK -->
+<div id="toastHost" class="toast-host" aria-live="polite" aria-atomic="true"></div>
 
 <script src="js/state.js"></script>
 <script src="js/charts-line.js"></script>
@@ -310,8 +638,10 @@
 <script src="js/api.js"></script>
 <script src="js/render-overview.js"></script>
 <script src="js/render-charts.js"></script>
+<script src="js/render-analytics.js"></script>
 <script src="js/render-tables.js"></script>
 <script src="js/render-curves.js"></script>
+<script src="js/render-inspector.js"></script>
 <script src="js/render-activity.js"></script>
 <script src="js/admin.js"></script>
 <script src="js/admin-actions.js"></script>

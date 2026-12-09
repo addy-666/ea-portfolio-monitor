@@ -1,5 +1,5 @@
 "use strict";
-// ------------------------------------------------------------------ render
+// ------------------------------------------------------------------ render overview & shell
 const STATUS = {
   RUNNING:   { c: "var(--good)",     t: "Running",     l: "Running - its EA is attached to a chart" },
   "RUNNING?":{ c: "var(--warning)",  t: "Unconfirmed", l: "Running, but the monitor could not tell which EA owns this magic number - use Name it" },
@@ -61,6 +61,75 @@ function tradeKpis(d, hide) {
   return { wrVal, wrSub, wrTip, pfVal, pfCls, pfSub, pfTip, stVal, stSub, stTip };
 }
 
+function renderHealthStrip(A, acc, hide) {
+  const hs = $("healthStrip");
+  if (!hs) return;
+  if (hide) {
+    const ml = A.margin_level != null && isFinite(A.margin_level) ? Number(A.margin_level).toFixed(1) + "%" : "-";
+    hs.innerHTML = [
+      `<div class="hs-item"><span class="lbl">Margin Level</span><b>${ml}</b></div>`,
+      `<div class="hs-item"><span class="lbl">Leverage</span><b>1:${acc.leverage || "-"}</b></div>`,
+      `<div class="hs-item"><span class="lbl">Server</span><b>${esc(acc.server || "-")}</b></div>`,
+      `<div class="hs-item muted"><span>Balance &amp; lot amounts hidden</span></div>`,
+    ].join("");
+    hs.classList.remove("hide");
+    return;
+  }
+
+  const eq = Number(A.equity) || 0;
+  const margin = Number(A.margin) || 0;
+  const free = A.free_margin != null ? Number(A.free_margin) : Math.max(0, eq - margin);
+  const utilPct = eq > 0 ? Math.min(100, (margin / eq) * 100) : 0;
+  const utilColor = utilPct > 50 ? "var(--critical)" : utilPct > 25 ? "var(--warning)" : "var(--good)";
+  const mlNum = A.margin_level != null && isFinite(A.margin_level) ? Number(A.margin_level) : 0;
+  const mlTxt = mlNum > 0 ? fmtN(mlNum, 1) + "%" : (margin === 0 ? "∞" : "-");
+  const mlCls = mlNum > 0 && mlNum < 300 ? "neg" : (mlNum > 0 ? "pos" : "");
+
+  hs.innerHTML = [
+    `<div class="hs-item"><span class="lbl">Margin Used</span><b>${money(margin, false)}</b></div>`,
+    `<div class="hs-item"><span class="lbl">Free Margin</span><b>${money(free, false)}</b></div>`,
+    `<div class="hs-gauge-wrap" title="Margin utilization (${utilPct.toFixed(1)}% of equity)">` +
+      `<span class="lbl">Util</span><div class="hs-gauge"><i style="width:${utilPct.toFixed(1)}%;background:${utilColor}"></i></div>` +
+      `<b class="mono">${utilPct.toFixed(1)}%</b></div>`,
+    `<div class="hs-item"><span class="lbl">Margin Level</span><b class="${mlCls}">${mlTxt}</b></div>`,
+    `<div class="hs-item"><span class="lbl">Leverage</span><b>1:${acc.leverage || "-"}</b></div>`,
+    A.net_deposits != null ? `<div class="hs-item"><span class="lbl">Net Deposits</span><b>${money(A.net_deposits, false)}</b></div>` : "",
+  ].filter(Boolean).join("");
+  hs.classList.remove("hide");
+}
+
+function renderSelBanner(L) {
+  const bar = $("selBar");
+  if (!bar) return;
+  if (S.sel == null) {
+    bar.classList.add("hide");
+    bar.innerHTML = "";
+    return;
+  }
+  const s = (L?.strategies || []).find(x => Number(x.magic) === S.sel);
+  const name = s ? stratLabel(s.name, s.magic) : `Magic #${S.sel}`;
+  bar.innerHTML = `
+    <div>Filtering Analytics, Curves, Positions &amp; Trades to <b>${esc(name)}</b> <span class="mono muted">#${S.sel}</span></div>
+    <div class="sel-bar-actions">
+      <button type="button" class="btn sm" id="selInspectBtn">Open Inspector</button>
+      <button type="button" class="btn sm" id="selClearBtn">Clear filter</button>
+    </div>`;
+  bar.classList.remove("hide");
+  $("selClearBtn").onclick = () => { S.sel = null; render(); };
+  $("selInspectBtn").onclick = () => openInspector(S.sel);
+}
+
+function syncMobileChips() {
+  const mc = $("mobileChips");
+  if (!mc) return;
+  const ids = ["liveChip", "connChip", "algoChip", "shareChip", "redactChip"];
+  mc.innerHTML = ids
+    .map(id => $(id))
+    .filter(el => el && !el.classList.contains("hide") && el.innerHTML.trim())
+    .map(el => `<span class="${el.className}">${el.innerHTML}</span>`)
+    .join("");
+}
+
 function render() {
   const d = S.data;
   if (!d) return;
@@ -69,15 +138,26 @@ function render() {
   const hide = Boolean(auth.hide_balances);
 
   $("adminBtn").classList.toggle("hide", !isAdmin);
+  $("mAdminBtn").classList.toggle("hide", !isAdmin);
   $("privMenu").classList.toggle("hide", !isAdmin);
-  $("privBal").checked = S.priv.bal; $("privName").checked = S.priv.name;
-  $("privMenu").querySelector("summary").textContent = isAdmin && (S.priv.bal || S.priv.name) ? "Privacy · on" : "Privacy";
+  $("mPrivBox").classList.toggle("hide", !isAdmin);
+
+  $("privBal").checked = S.priv.bal;
+  $("privName").checked = S.priv.name;
+  $("mPrivBal").checked = S.priv.bal;
+  $("mPrivName").checked = S.priv.name;
+  $("privLbl").textContent = isAdmin && (S.priv.bal || S.priv.name) ? "Privacy · On" : "Privacy";
+
   $("shareChip").classList.toggle("hide", isAdmin);
   if (!isAdmin) $("shareChip").textContent = "Read-only · " + (auth.label || "Shared");
+
   const hiddenBits = [hide ? "Balances" : "", auth.hide_name ? "Name" : ""].filter(Boolean);
   $("redactChip").classList.toggle("hide", !hiddenBits.length);
   $("redactChip").textContent = hiddenBits.join(" & ") + " hidden";
-  $("logoutBtn").textContent = S.shareMode ? "Exit share" : "Log out";
+
+  const outTxt = S.shareMode ? "Exit share" : "Log out";
+  $("logoutBtn").textContent = outTxt;
+  $("mLogoutBtn").textContent = outTxt;
 
   renderAccountSwitcher(d);
 
@@ -86,22 +166,29 @@ function render() {
     $("liveChip").innerHTML = `<span class="dot" style="background:var(--muted)"></span>Waiting for EA`;
     $("connChip").innerHTML = ""; $("connChip").classList.add("hide");
     $("algoChip").innerHTML = ""; $("algoChip").classList.add("hide");
-    $("kpis").innerHTML = "";
+    $("heroHeader").innerHTML = '<div class="hero-main"><div class="hero-kicker">Account Equity</div><div class="hero-val muted">-</div><div class="hero-sub">Waiting for first snapshot from monitor EA...</div></div>';
+    $("heroEdge").innerHTML = "";
+    $("healthStrip").classList.add("hide");
+    renderSelBanner(null);
+
     const msgs = [isAdmin
       ? "No data received yet. Create a per-account ingest token in Admin (if not done yet), paste it into PortfolioMonitor.mq5, and wait about a minute."
       : "No data received for this account yet."];
     if (Array.isArray(d.errors) && d.errors.length) msgs.push("Backend query notice: " + esc(d.errors.join("; ")));
     $("banners").innerHTML = `<div class="banner warn">${msgs.map(x => `<div>${x}</div>`).join("")}</div>`;
     $("eqTitle").textContent = hide ? "Account return (%)" : "Account equity";
-    $("eqSub").textContent = hide ? "Equity and balance % change over the selected range (balances hidden)" : "Equity and balance over the selected range";
+    $("eqSub").textContent = hide ? "Equity & balance % change in range" : "Equity & balance over range";
     $("expSub").textContent = hide ? "Open directional exposure (lots & $ hidden)" : "Open lots across all strategies";
     $("dailySub").textContent = "Per broker day, all strategies";
-    $("stratSub").innerHTML = `Live figures from the monitor${hide ? " (% of balance; lots &amp; $ hidden)" : ""}. Range columns use closed trades in the selected range. Click a row for details.`;
+    $("stratSub").innerHTML = `Live figures from the monitor${hide ? " (% of balance; lots &amp; $ hidden)" : ""}. Click any row to open the Strategy Inspector.`;
     $("curveTitle").textContent = "Strategy P&L curves";
     $("curveSub").textContent = hide ? "Change in closed + floating P&L (% of balance) since start of range" : "Change in closed + floating P&L since the start of the range";
-    ["eqLegend","curveLegend","exposure","attached","stratTbl","posTbl","trTbl","alerts"].forEach(id => $(id).innerHTML = "");
-    ["posSub","trSub","foot","stratCount"].forEach(id => $(id).textContent = "");
-    ["eqChart","ddChart","dailyChart","curveChart"].forEach(id => $(id).innerHTML = '<div class="empty">No data yet</div>');
+    ["eqLegend","curveLegend","exposure","attached","stratTbl","posTbl","posCards","trTbl","trCards","alerts","dowKpis","dowDiverging","wkKpis","wkTbl","contribChart","posSummary","trSummary"].forEach(id => { if ($(id)) $(id).innerHTML = ""; });
+    ["posSub","trSub","foot","stratCount"].forEach(id => { if ($(id)) $(id).textContent = ""; });
+    ["eqChart","ddChart","dailyChart","curveChart","wkChart"].forEach(id => { if ($(id)) $(id).innerHTML = '<div class="empty">No data yet</div>'; });
+    $("tabStratBadge").classList.add("hide");
+    $("tabActBadge").classList.add("hide");
+    syncMobileChips();
     return;
   }
 
@@ -113,73 +200,138 @@ function render() {
   assignColors(L.strategies);
 
   const age = Date.now() - new Date(d.live.updated_at).getTime(), stale = age > 180e3;
-  $("liveChip").innerHTML = `<span class="dot" style="background:${stale ? "var(--critical)" : "var(--good)"}"></span>${stale ? "Stale" : "Live"} · updated ${ago(age)}`;
-  $("connChip").innerHTML = `<span class="dot" style="background:${A.connected ? "var(--good)" : "var(--critical)"}"></span>${A.connected ? "Broker connected" : "Broker disconnected"}`;
-  $("algoChip").innerHTML = `<span class="dot" style="background:${A.algo_enabled ? "var(--good)" : "var(--critical)"}"></span>Algo trading ${A.algo_enabled ? "on" : "off"}`;
+  $("liveChip").innerHTML = `<span class="dot ${stale ? "" : "pulse"}" style="background:${stale ? "var(--critical)" : "var(--good)"}"></span>${stale ? "Stale" : "Live"} · ${ago(age)}`;
+  $("connChip").innerHTML = `<span class="dot" style="background:${A.connected ? "var(--good)" : "var(--critical)"}"></span>${A.connected ? "Broker OK" : "Disconnected"}`;
+  $("algoChip").innerHTML = `<span class="dot" style="background:${A.algo_enabled ? "var(--good)" : "var(--critical)"}"></span>Algo ${A.algo_enabled ? "On" : "Off"}`;
+  syncMobileChips();
+
+  // Tab badges
+  const strats = L.strategies || [];
+  const unkCount = isAdmin ? strats.filter(unidentified).length : 0;
+  const orphanCount = strats.filter(s => s.status === "ORPHAN").length;
+  const openPosCount = (L.positions || []).length;
+  const critAlertCount = (d.alerts || []).filter(a => a.level === "crit").length;
+
+  const sBadge = $("tabStratBadge");
+  sBadge.textContent = strats.length;
+  sBadge.classList.toggle("hide", !strats.length);
+  sBadge.classList.toggle("crit", orphanCount > 0);
+
+  const aBadge = $("tabActBadge");
+  aBadge.textContent = openPosCount > 0 ? openPosCount : (critAlertCount > 0 ? `!${critAlertCount}` : "");
+  aBadge.classList.toggle("hide", openPosCount === 0 && critAlertCount === 0);
+  aBadge.classList.toggle("crit", critAlertCount > 0 || orphanCount > 0);
 
   const b = [];
   if (stale) b.push(`No update for ${ago(age).replace(" ago", "")} - the terminal, VPS or monitor EA may be down.`);
   if (!A.connected) b.push("Terminal is disconnected from the broker server.");
   if (!A.algo_enabled) b.push("Algo Trading is switched off - no EA can trade.");
   if (Array.isArray(d.errors) && d.errors.length) b.push("Backend query notice: " + esc(d.errors.join("; ")));
-  (L.strategies || []).filter(s => s.status === "ORPHAN").forEach(s => {
+  strats.filter(s => s.status === "ORPHAN").forEach(s => {
     const fltTxt = hide ? pct(s.float_pct) : money(s.float);
     b.push(`Orphan positions: ${esc(s.name)} (#${s.magic}) has ${s.pos} open position(s), float ${fltTxt}, but its EA is not attached to a chart.`);
   });
-  const unk = isAdmin ? (L.strategies || []).filter(unidentified) : [];
-  const unkTxt = unk.length
-    ? `<div class="banner info banner-act"><div>${unk.length} strateg${unk.length === 1 ? "y is" : "ies are"} not identified: several EAs trade the same symbol, so the monitor cannot tell which EA uses ${unk.length === 1 ? "that magic number" : "those magic numbers"}. Choose the EA with <b>Name it</b> in the Strategies table.</div>` +
-      `<button class="btn sm" id="showUnk">Show ${unk.length === 1 ? "it" : "them"}</button></div>`
+  const unkTxt = unkCount
+    ? `<div class="banner info banner-act"><div>${unkCount} strateg${unkCount === 1 ? "y is" : "ies are"} not identified: several EAs trade the same symbol, so the monitor cannot tell which EA uses ${unkCount === 1 ? "that magic number" : "those magic numbers"}. Choose the EA with <b>Name it</b> in Strategies.</div>` +
+      `<button type="button" class="btn sm" id="showUnk">Show ${unkCount === 1 ? "it" : "them"}</button></div>`
     : "";
   $("banners").innerHTML = (b.length ? `<div class="banner">${b.map(x => `<div>${x}</div>`).join("")}</div>` : "") + unkTxt;
 
+  renderSelBanner(L);
+
   const st = tradeKpis(d, hide);
   const eq = (d.equity || []).map(p => ({ t: new Date(p.ts).getTime(), ...p }));
-  const k = (l, v, s, c = "", tip = "") => `<div class="kpi"${tip ? ` title="${esc(tip)}"` : ""}><div class="l">${l}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`;
+  const acctRow = (d.accounts || []).find(a => String(a.login) === String(acc.login));
+  const acctTitleTxt = acctRow ? acctTitle(acctRow) : `#${acc.login}`;
+
+  const pill = (l, v, s, c = "", tip = "") =>
+    `<div class="hero-pill"${tip ? ` title="${esc(tip)}"` : ""}><div class="l">${l}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`;
+  const edge = (l, v, s, c = "", tip = "") =>
+    `<div class="hero-edge-item"${tip ? ` title="${esc(tip)}"` : ""}><div class="v ${c}">${v}</div><div class="l">${l}</div><div class="s">${s}</div></div>`;
+
   if (!hide) {
+    const fltPct = A.balance ? (A.float / A.balance) * 100 : 0;
     const ddMaxTxt = money(-(A.dd_max ?? 0));
     const dayMaxTxt = money(-(A.day_max_dd ?? 0));
-    $("kpis").innerHTML = [
-      k("Equity", money(A.equity, false), "Balance " + money(A.balance, false)),
-      k("Floating P&amp;L", money(A.float), pct(A.balance ? A.float / A.balance * 100 : 0) + " of balance", cls(A.float)),
-      k("Today", money(A.day_pnl), pct(A.day_pnl_pct) + " · closed " + money(A.real_day), cls(A.day_pnl)),
-      k("This week (closed)", money(A.real_week), "Yesterday " + money(A.real_prev_day), cls(A.real_week)),
-      k("This month (closed)", money(A.real_month), "Fees/charges " + money(A.fees_all), cls(A.real_month)),
-      k("Drawdown now", pct(-(A.dd_now_pct ?? 0), false), money(-(A.dd_now ?? 0)) + " from equity peak", (A.dd_now_pct ?? 0) > 0.01 ? "neg" : ""),
-      k("Max drawdown", pct(-(A.dd_max_pct ?? 0), false), `${ddMaxTxt} max · today ${dayMaxTxt} (${pct(-(A.day_max_dd_pct ?? 0), false)})`, "",
-        `Worst % drop (${pct(-(A.dd_max_pct ?? 0), false)}) and worst currency drop (${ddMaxTxt}) across account history`),
-      k("Win rate", st.wrVal, st.wrSub, "", st.wrTip),
-      k("Profit factor", st.pfVal, st.pfSub, st.pfCls, st.pfTip),
-      k("Win / loss streaks", st.stVal, st.stSub, "", st.stTip),
+    const closedCountTxt = st.wrSub.includes("No closed") ? "0" : fmtN(Number(d.streaks?.total_trades ?? (d.trades || []).length), 0);
+
+    $("heroHeader").innerHTML = `
+      <div class="hero-main">
+        <div class="hero-kicker">Account Equity · ${esc(acctTitleTxt)} <span class="mono">#${esc(acc.login)}</span></div>
+        <div class="hero-val-row">
+          <span class="hero-val">${money(A.equity, false)}</span>
+          <span class="hero-today ${cls(A.day_pnl)}">${money(A.day_pnl)} (${pct(A.day_pnl_pct)}) today</span>
+        </div>
+        <div class="hero-sub">
+          Balance ${money(A.balance, false)} · Floating <span class="${cls(A.float)}">${money(A.float)} (${pct(fltPct)})</span> · Closed today <span class="${cls(A.real_day)}">${money(A.real_day)}</span>
+        </div>
+      </div>
+      <div class="hero-periods">
+        ${pill("This week", money(A.real_week), "Yest " + money(A.real_prev_day), cls(A.real_week))}
+        ${pill("This month", money(A.real_month), "Fees " + money(A.fees_all), cls(A.real_month))}
+        ${pill("DD now", pct(-(A.dd_now_pct ?? 0), false), money(-(A.dd_now ?? 0)) + " peak", (A.dd_now_pct ?? 0) > 0.01 ? "neg" : "")}
+      </div>`;
+
+    $("heroEdge").innerHTML = [
+      edge("Closed trades", closedCountTxt, "All stored history"),
+      edge("Win rate", st.wrVal, st.wrSub, "", st.wrTip),
+      edge("Profit factor", st.pfVal, st.pfSub, st.pfCls, st.pfTip),
+      edge("Max drawdown", pct(-(A.dd_max_pct ?? 0), false), `${ddMaxTxt} · today ${dayMaxTxt}`, (A.dd_max_pct ?? 0) > 0.01 ? "neg" : "",
+        `Worst % drop (${pct(-(A.dd_max_pct ?? 0), false)}) and currency drop (${ddMaxTxt}) across account history`),
+      edge("Win / loss streaks", st.stVal, st.stSub, "", st.stTip),
     ].join("");
   } else {
     const eqRet = eq.length && eq[eq.length - 1].eq_ret_pct != null ? eq[eq.length - 1].eq_ret_pct : null;
-    $("kpis").innerHTML = [
-      k("Range return", pct(eqRet), "Equity change in range", cls(eqRet)),
-      k("Floating P&amp;L", pct(A.float_pct), "of account balance", cls(A.float_pct)),
-      k("Today", pct(A.day_pnl_pct), "Closed " + pct(A.real_day_pct), cls(A.day_pnl_pct)),
-      k("This week (closed)", pct(A.real_week_pct), "Yesterday " + pct(A.real_prev_day_pct), cls(A.real_week_pct)),
-      k("This month (closed)", pct(A.real_month_pct), "Balances hidden", cls(A.real_month_pct)),
-      k("Drawdown now", pct(-(A.dd_now_pct ?? 0), false), "From equity peak", (A.dd_now_pct ?? 0) > 0.01 ? "neg" : ""),
-      k("Max drawdown", pct(-(A.dd_max_pct ?? 0), false), "Today's worst " + pct(-(A.day_max_dd_pct ?? 0), false)),
-      k("Win rate", st.wrVal, st.wrSub, "", st.wrTip),
-      k("Profit factor", st.pfVal, st.pfSub, st.pfCls, st.pfTip),
-      k("Win / loss streaks", st.stVal, st.stSub, "", st.stTip),
+    const closedCountTxt = st.wrSub.includes("No closed") ? "0" : fmtN(Number(d.streaks?.total_trades ?? (d.trades || []).length), 0);
+
+    $("heroHeader").innerHTML = `
+      <div class="hero-main">
+        <div class="hero-kicker">Range Return · ${esc(acctTitleTxt)} <span class="mono">#${esc(acc.login)}</span></div>
+        <div class="hero-val-row">
+          <span class="hero-val ${cls(eqRet)}">${pct(eqRet)}</span>
+          <span class="hero-today ${cls(A.day_pnl_pct)}">${pct(A.day_pnl_pct)} today</span>
+        </div>
+        <div class="hero-sub">
+          Closed today <span class="${cls(A.real_day_pct)}">${pct(A.real_day_pct)}</span> · Floating <span class="${cls(A.float_pct)}">${pct(A.float_pct)}</span> · Balances hidden
+        </div>
+      </div>
+      <div class="hero-periods">
+        ${pill("This week", pct(A.real_week_pct), "Yest " + pct(A.real_prev_day_pct), cls(A.real_week_pct))}
+        ${pill("This month", pct(A.real_month_pct), "Balances hidden", cls(A.real_month_pct))}
+        ${pill("DD now", pct(-(A.dd_now_pct ?? 0), false), "From peak", (A.dd_now_pct ?? 0) > 0.01 ? "neg" : "")}
+      </div>`;
+
+    $("heroEdge").innerHTML = [
+      edge("Closed trades", closedCountTxt, "All stored history"),
+      edge("Win rate", st.wrVal, st.wrSub, "", st.wrTip),
+      edge("Profit factor", st.pfVal, st.pfSub, st.pfCls, st.pfTip),
+      edge("Max drawdown", pct(-(A.dd_max_pct ?? 0), false), "Today " + pct(-(A.day_max_dd_pct ?? 0), false), (A.dd_max_pct ?? 0) > 0.01 ? "neg" : ""),
+      edge("Win / loss streaks", st.stVal, st.stSub, "", st.stTip),
     ].join("");
   }
 
-  renderOverviewCharts(eq, d, hide);
+  renderHealthStrip(A, acc, hide);
 
-  renderExposure(L, hide);
-  renderAttached(L);
-  renderStrategies(hide);
-  renderCurves(hide);
-  renderPositions(hide);
-  renderTrades(hide);
-  renderAlerts();
+  if (S.view === "overview") {
+    renderOverviewCharts(eq, d, hide);
+    renderExposure(L, hide);
+    renderAttached(L);
+  } else if (S.view === "analytics") {
+    renderAnalytics(d, hide);
+    renderCurves(hide);
+  } else if (S.view === "strategies") {
+    renderStrategies(hide);
+  } else if (S.view === "activity") {
+    renderPositions(hide);
+    renderTrades(hide);
+    renderAlerts();
+  }
+
+  if (S.inspMagic != null && !$("inspBg").classList.contains("hide")) {
+    renderInspector(S.inspMagic);
+  }
 
   const lastPush = L.utc ? new Date(L.utc * 1000).toLocaleString() : "-";
-  const acctRow = (d.accounts || []).find(a => String(a.login) === String(acc.login));
   const lblTxt = acctRow?.label ? `${acctRow.label} (#${acc.login})` : `Account #${acc.login}`;
-  $("foot").textContent = `${lblTxt} · ${acc.company || ""} · ${acc.server || ""} · leverage 1:${acc.leverage || "-"} · monitor time ${lastPush} · dashboard refreshes every ${CFG.refreshSeconds || 30}s`;
+  $("foot").textContent = `${lblTxt} · ${acc.company || ""} · ${acc.server || ""} · leverage 1:${acc.leverage || "-"} · monitor time ${lastPush} · auto-refresh ${S.paused ? "paused" : (CFG.refreshSeconds || 30) + "s"}`;
 }

@@ -1,5 +1,5 @@
 "use strict";
-// ------------------------------------------------------------------ API
+// ------------------------------------------------------------------ API & Refresh Manager
 const REQ_TIMEOUT_MS = 20000;
 
 /** fetch with a hard timeout, so a hung connection can never freeze the auto-refresh loop. */
@@ -54,29 +54,49 @@ async function adminApi(method = "GET", body = null) {
   return d;
 }
 
+function resetCountdown() {
+  const sec = CFG.refreshSeconds || 30;
+  S.nextRefreshAt = Date.now() + sec * 1000;
+  updateCountdownUi();
+}
+
+function updateCountdownUi() {
+  const cd = $("refreshCountdown"), pb = $("pauseBtn");
+  if (!cd || !pb) return;
+  pb.setAttribute("aria-pressed", String(S.paused));
+  pb.title = S.paused ? "Auto-refresh paused (click to resume)" : "Auto-refresh active (click to pause)";
+  if (S.paused) {
+    cd.textContent = "Paused";
+    return;
+  }
+  const rem = Math.max(0, Math.ceil((S.nextRefreshAt - Date.now()) / 1000));
+  cd.textContent = S.busy ? "..." : rem + "s";
+}
+
 async function load(force, retried = false) {
-  if (!force && (S.busy || document.hidden)) return;
+  if (!force && (S.busy || S.paused || document.hidden)) return;
   if (force && S.abort) { try { S.abort.abort(); } catch {} }
   const seq = ++reqSeq;
   const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
   S.abort = ctrl;
   S.busy = true;
   $("refreshBtn")?.classList.add("spin");
+  updateCountdownUi();
   try {
     const d = await api({ range: S.range, login: S.login }, ctrl?.signal);
     if (seq !== reqSeq) return;
     S.data = d;
     S.lastOk = Date.now();
+    resetCountdown();
     try {
       render();
     } catch (e) {
-      // A malformed payload must not leave a half-drawn page without saying so
       console.error(e);
       setStatus("Display error: " + e.message + " - showing what could be drawn", true);
       return;
     }
-    // a one-off confirmation (e.g. after naming a strategy) shows once, then clears with the next refresh
     setStatus(S.flash || "");
+    if (S.flash) toast(S.flash, "ok");
     S.flash = "";
   } catch (e) {
     if (e.name === "AbortError" || seq !== reqSeq) return;
@@ -88,8 +108,14 @@ async function load(force, retried = false) {
     }
     const since = S.lastOk ? " · last good data " + ago(Date.now() - S.lastOk) : "";
     setStatus("Refresh failed: " + e.message + since + " · retrying automatically", true);
+    resetCountdown();
   } finally {
-    if (seq === reqSeq) { S.busy = false; S.abort = null; $("refreshBtn")?.classList.remove("spin"); }
+    if (seq === reqSeq) {
+      S.busy = false;
+      S.abort = null;
+      $("refreshBtn")?.classList.remove("spin");
+      updateCountdownUi();
+    }
   }
 }
 

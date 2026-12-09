@@ -5,10 +5,10 @@ function renderExposure(L, hide) {
   if (!ex.length) { $("exposure").innerHTML = '<div class="empty">No open positions</div>'; return; }
   if (!hide) {
     $("exposure").innerHTML = `<table><thead><tr><th class="nosort">Symbol</th><th class="nosort">Buy</th><th class="nosort">Sell</th><th class="nosort">Net</th><th class="nosort">Float</th></tr></thead><tbody>` +
-      ex.map(e => `<tr><td>${esc(e.symbol)}</td><td>${(e.buy ?? 0).toFixed(2)}</td><td>${(e.sell ?? 0).toFixed(2)}</td><td>${((e.buy ?? 0) - (e.sell ?? 0) > 0 ? "+" : "") + ((e.buy ?? 0) - (e.sell ?? 0)).toFixed(2)}</td><td class="${cls(e.float)}">${money(e.float)}</td></tr>`).join("") + "</tbody></table>";
+      ex.map(e => `<tr><td><b>${esc(e.symbol)}</b></td><td>${(e.buy ?? 0).toFixed(2)}</td><td>${(e.sell ?? 0).toFixed(2)}</td><td>${((e.buy ?? 0) - (e.sell ?? 0) > 0 ? "+" : "") + ((e.buy ?? 0) - (e.sell ?? 0)).toFixed(2)}</td><td class="${cls(e.float)}">${money(e.float)}</td></tr>`).join("") + "</tbody></table>";
   } else {
     $("exposure").innerHTML = `<table><thead><tr><th class="nosort">Symbol</th><th class="nosort">Direction</th><th class="nosort">Float %</th></tr></thead><tbody>` +
-      ex.map(e => `<tr><td>${esc(e.symbol)}</td><td>${esc(e.bias || "-")}${e.hedged && e.bias !== "HEDGED" ? " (hedged)" : ""}</td><td class="${cls(e.float_pct)}">${pct(e.float_pct)}</td></tr>`).join("") + "</tbody></table>";
+      ex.map(e => `<tr><td><b>${esc(e.symbol)}</b></td><td>${esc(e.bias || "-")}${e.hedged && e.bias !== "HEDGED" ? " (hedged)" : ""}</td><td class="${cls(e.float_pct)}">${pct(e.float_pct)}</td></tr>`).join("") + "</tbody></table>";
   }
 }
 
@@ -17,7 +17,7 @@ const unidentified = s => Number(s.magic) > 0 && (s.link === "?" || /^\? \(/.tes
 
 /** Strategy name cell: colour key, name (or "Not identified"), and for the Master Admin a rename button. */
 function nameCell(s) {
-  const key = `<i style="width:10px;height:10px;border-radius:3px;display:inline-block;flex:none;background:${colorOf(s.magic)}"></i>`;
+  const key = `<i style="width:9px;height:9px;border-radius:3px;display:inline-block;flex:none;background:${colorOf(s.magic)}"></i>`;
   const unk = unidentified(s);
   const label = unk
     ? `<em class="muted" title="${esc("Could be: " + (s.cands || "").replace(/ \/ /g, ", "))}">Not identified</em>`
@@ -26,23 +26,23 @@ function nameCell(s) {
   let btn = "";
   if (S.data?.auth?.role === "admin" && Number(s.magic) > 0) {
     btn = unk
-      ? ` <button class="btn sm nm-btn" data-name-magic="${s.magic}" title="Choose which EA this magic number belongs to">Name it</button>`
-      : ` <button class="nm-ico" data-name-magic="${s.magic}" title="Rename or choose the EA" aria-label="Rename strategy ${s.magic}">&#9998;</button>`;
+      ? ` <button type="button" class="btn sm nm-btn" data-name-magic="${s.magic}" title="Choose which EA this magic number belongs to">Name it</button>`
+      : ` <button type="button" class="nm-ico" data-name-magic="${s.magic}" title="Rename or choose the EA" aria-label="Rename strategy ${s.magic}">&#9998;</button>`;
   }
-  return `<span class="st">${key}${label}${tag}${btn}</span>`;
+  return `<span class="st">${key}<b>${label}</b>${tag}${btn}</span>`;
 }
 
 function renderAttached(L) {
   const at = L.attached || [];
-  $("attached").innerHTML = at.length ? `<table><thead><tr><th class="nosort">EA</th><th class="nosort">Chart</th><th class="nosort">Trades</th></tr></thead><tbody>` +
-    at.map(a => `<tr><td>${esc(a.name)}</td><td>${esc(a.symbol)} ${esc(a.tf)}</td><td class="muted">${a.linked ? "linked" : "none yet"}</td></tr>`).join("") + "</tbody></table>"
+  $("attached").innerHTML = at.length ? `<table><thead><tr><th class="nosort">EA</th><th class="nosort">Chart</th><th class="nosort">Status</th></tr></thead><tbody>` +
+    at.map(a => `<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.symbol)} <span class="muted">${esc(a.tf)}</span></td><td class="${a.linked ? "pos" : "muted"}">${a.linked ? "linked" : "idle"}</td></tr>`).join("") + "</tbody></table>"
     : '<div class="empty">No EAs found on charts</div>';
 }
 
 const COLS_FULL = [
   { k: "status", h: "Status", l: 1, v: s => RANK[s.status] ?? 9, f: s => `<span class="st" title="${esc(STATUS[s.status]?.l || s.status)}"><span class="dot" style="background:${STATUS[s.status]?.c || "var(--muted)"}"></span>${STATUS[s.status]?.t || esc(s.status)}</span>` },
   { k: "name", h: "Strategy", l: 1, v: s => (s.name || "").toLowerCase(), f: s => nameCell(s) },
-  { k: "magic", h: "Magic", v: s => s.magic, f: s => s.magic || "-" },
+  { k: "magic", h: "Magic", v: s => s.magic, f: s => `<span class="mono">${s.magic || "-"}</span>` },
   { k: "symbols", h: "Symbols", l: 1, v: s => s.symbols || "", f: s => esc(s.symbols) },
   { k: "pos", h: "Pos", v: s => s.pos ?? 0, f: s => s.pos ?? 0 },
   { k: "lots", h: "Lots", v: s => (s.lots_buy ?? 0) + (s.lots_sell ?? 0), f: s => ((s.lots_buy ?? 0) + (s.lots_sell ?? 0)).toFixed(2) },
@@ -122,7 +122,7 @@ function renderStrategies(hide) {
     const fa = (hide ? a.float_pct : a.float) ?? 0, fb = (hide ? b.float_pct : b.float) ?? 0;
     return (va > vb ? 1 : va < vb ? -1 : 0) * S.sort.d || (fb - fa);
   });
-  $("stratSub").innerHTML = `Live figures from the monitor${hide ? " (% of balance; lots &amp; $ hidden)" : ""}. Range columns use closed trades in the selected range. Click a row for details.`;
+  $("stratSub").innerHTML = `Live figures from the monitor${hide ? " (% of balance; lots &amp; $ hidden)" : ""}. Click any row to open the Strategy Inspector drawer.`;
   $("stratTbl").innerHTML = `<thead><tr>${cols.map(x => `<th class="${x.l ? "l" : ""}" data-k="${x.k}">${x.h}${S.sort.k === x.k ? (S.sort.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead><tbody>` +
     (rows.length ? rows.map(s => `<tr data-m="${s.magic}" class="${S.sel === s.magic ? "sel" : ""}" style="cursor:pointer">${cols.map(x => `<td class="${x.l ? "l" : ""}">${x.f(s)}</td>`).join("")}</tr>`).join("")
                  : `<tr><td colspan="${cols.length}" class="empty">${total ? "No strategies match the filter" : "No strategies yet"}</td></tr>`) + "</tbody>";
@@ -147,4 +147,5 @@ function exportStrategies() {
     hide ? s._p?.net_pct ?? null : s._p?.net ?? null,
     s._p ? (s._p.pf ?? (s._p.gross_loss > 0 ? s._p.gross_win / s._p.gross_loss : null)) : null,
   ]));
+  toast("Strategies CSV downloaded", "ok");
 }

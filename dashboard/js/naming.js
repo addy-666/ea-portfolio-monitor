@@ -1,9 +1,5 @@
 "use strict";
 // ------------------------------------------------------------------ name a strategy (Master Admin)
-// When several EAs trade the same symbol the monitor cannot tell which magic number belongs to which EA.
-// The admin picks the EA here; the name is stored server-side (strategy_names), shown on the dashboard
-// at once (past trades and share links included) and sent to monitor EA v1.13+ with its next upload.
-
 let nameCtx = null;
 const LINK_TXT = { symbol: "by symbol", comment: "from the order comment", magic: "from a neighbouring magic number" };
 
@@ -16,7 +12,6 @@ function openNameModal(magic) {
   nameCtx = { login: d.login, magic: Number(s.magic) };
 
   const syms = String(s.symbols || "").split(",").map(x => x.trim()).filter(Boolean);
-  // every EA on a chart, the ones on this strategy's symbol(s) first
   const byName = new Map();
   (L.attached || []).forEach(a => {
     const n = String(a.name || "").trim();
@@ -27,7 +22,6 @@ function openNameModal(magic) {
     byName.set(n, e);
   });
   const list = [...byName.values()].sort((a, b) => (b.same - a.same) || a.n.localeCompare(b.n));
-  // other magic numbers already using each name (one EA often trades several magics)
   const used = new Map();
   (L.strategies || []).forEach(x => {
     if (Number(x.magic) === nameCtx.magic || unidentified(x) || !x.name) return;
